@@ -104,9 +104,9 @@ BEGIN
   -- ── Streak calculation ───────────────────────────────────────────────────
   IF v_last_activity IS NULL THEN
     v_new_streak := 1;
-  ELSIF v_last_activity = p_local_date::DATE THEN
-    -- Same day — keep existing streak, do not increment
-    v_new_streak := COALESCE(v_current_streak, 0);
+  ELSIF v_last_activity >= p_local_date::DATE THEN
+    -- Same day (or minor timezone overlap) — keep existing streak (at least 1)
+    v_new_streak := GREATEST(COALESCE(v_current_streak, 0), 1);
   ELSIF v_last_activity = (p_local_date::DATE - INTERVAL '1 day')::DATE THEN
     -- Consecutive day — extend streak
     v_new_streak := COALESCE(v_current_streak, 0) + 1;
@@ -117,7 +117,7 @@ BEGIN
 
   -- ── Update last activity date ────────────────────────────────────────────
   UPDATE public.user_analytics
-  SET    last_activity_date = p_local_date::DATE
+  SET    last_activity_date = GREATEST(COALESCE(last_activity_date, p_local_date::DATE), p_local_date::DATE)
   WHERE  id = p_user_id;
 
   -- ── Update total_runs, streak, and per-language counter ─────────────────
@@ -209,18 +209,31 @@ BEGIN
       COALESCE(NULLIF(ua.display_name, ''), split_part(ua.email, '@', 1), 'Coder') AS display_name,
       ua.avatar_url,
       COALESCE(us.total_runs, 0)                      AS total_runs,
-      COALESCE(us.current_streak, 0)                  AS current_streak,
+      -- Effective streak: 0 if the user missed at least one full calendar day
+      CASE
+        WHEN ua.last_activity_date IS NOT NULL
+         AND ua.last_activity_date >= (CURRENT_DATE - INTERVAL '1 day')::DATE
+          THEN COALESCE(us.current_streak, 0)
+        ELSE 0
+      END                                             AS current_streak,
       -- Ensure runs_by_lang is populated
       CASE 
         WHEN us.runs_by_lang IS NOT NULL AND us.runs_by_lang != '{}'::jsonb THEN us.runs_by_lang
         ELSE jsonb_build_object('c', COALESCE(us.total_runs, 0))
       END AS runs_by_lang,
-      -- Calculate XP based on runs (+10 XP) and daily streak (+20 XP/day)
+      -- Calculate XP based on runs (+10 XP) and active daily streak (+20 XP/day)
       (
         CASE
           WHEN v_lang = 'all' THEN (COALESCE(us.total_runs, 0) * 10)
           ELSE (COALESCE((us.runs_by_lang ->> v_lang)::INT, CASE WHEN v_lang = 'c' THEN COALESCE(us.total_runs, 0) ELSE 0 END) * 10)
-        END + (COALESCE(us.current_streak, 0) * 20)
+        END + (
+          CASE
+            WHEN ua.last_activity_date IS NOT NULL
+             AND ua.last_activity_date >= (CURRENT_DATE - INTERVAL '1 day')::DATE
+              THEN COALESCE(us.current_streak, 0)
+            ELSE 0
+          END * 20
+        )
       )::INT AS xp
     FROM   public.user_analytics ua
     JOIN   public.user_stats     us ON us.id = ua.id

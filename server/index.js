@@ -37,6 +37,7 @@ const { execute, isDockerReady, resetDockerCache } = require('./executor');
 const { attachWebSocketServer } = require('./ws-executor');
 // ISSUE 7 FIX: Shared ticket store — no circular dependency
 const { WS_TICKETS } = require('./ws-tickets');
+const { resolveActivityDate } = require('./date-utils');
 
 // ── p-queue: ESM-only package, so we load it dynamically ────────────────────
 let queue;
@@ -172,10 +173,10 @@ async function verifySupabaseToken(token) {
  * @param {string} language  - 'c' | 'java' | 'python'
  * @param {boolean} isCleanRun - true if exit code was 0 (no compile/runtime errors)
  */
-function recordUserRun(userId, userEmail, language = 'c', isCleanRun = false) {
+function recordUserRun(userId, userEmail, language = 'c', isCleanRun = false, localDate = null) {
   if (!SUPABASE_URL || !userId) return;
   const bearerKey = SUPABASE_SERVICE_KEY || SUPABASE_ANON_KEY;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = resolveActivityDate(localDate);
   const lang = ['c', 'java', 'python'].includes((language || '').toLowerCase())
     ? language.toLowerCase() : 'c';
   fetch(
@@ -878,7 +879,7 @@ app.post('/api/compile', compileLimiter, async (req, res) => {
     return res.status(401).json({ error: 'Unauthorized: Invalid or expired session. Please log in again.' });
   }
 
-  const { code = '', stdin = '', language = 'c' } = req.body ?? {};
+  const { code = '', stdin = '', language = 'c', localDate } = req.body ?? {};
 
   if (typeof code !== 'string' || !code.trim()) {
     return res.status(400).json({ error: 'code is required and must be a non-empty string' });
@@ -908,7 +909,7 @@ app.post('/api/compile', compileLimiter, async (req, res) => {
     // Record the run server-side — pass language and whether it was a clean run.
     // isCleanRun = exit code 0 AND no compile error flag in result.
     const isCleanRun = result && result.exitCode === 0 && !result.compileError;
-    recordUserRun(compileUser.id, compileUser.email, language || 'c', !!isCleanRun);
+    recordUserRun(compileUser.id, compileUser.email, language || 'c', !!isCleanRun, localDate);
     return res.json(result);
   } catch (err) {
     console.error('[/api/compile] Unexpected error:', err);

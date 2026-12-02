@@ -49,6 +49,19 @@ export function toLocalDateStr(date = new Date()) {
   return `${y}-${m}-${day}`;
 }
 
+/**
+ * Return the active streak for display: if lastActivityDate is older than
+ * yesterday (user missed at least one full day), the streak has expired → 0.
+ */
+export function getEffectiveStreak(currentStreak, lastActivityDate) {
+  if (!currentStreak || currentStreak <= 0 || !lastActivityDate) return 0;
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayStr = toLocalDateStr(yesterday);
+  const activityStr = String(lastActivityDate).slice(0, 10);
+  return activityStr >= yesterdayStr ? currentStreak : 0;
+}
+
 export const analyticsStore = {
   // Initialize and load user data from Supabase
   async init(user) {
@@ -192,30 +205,6 @@ export const analyticsStore = {
         },
       };
       
-      // On login, refresh streak if the day has rolled over
-      const { newStreak, newDate, changed } = this._computeStreak(
-        localStats.current_streak,
-        localStats.last_activity_date
-      );
-      if (changed) {
-        localStats.current_streak = newStreak;
-        localStats.last_activity_date = newDate;
-        
-        // Persist updated last_activity_date and streak (fire-and-forget)
-        supabase
-          .from('user_analytics')
-          .update({ last_activity_date: newDate })
-          .eq('id', currentUserId)
-          .then(() => {})
-          .catch(err => console.error('[Analytics] Failed to persist login activity date:', err.message));
-
-        supabase
-          .from('user_stats')
-          .update({ current_streak: newStreak })
-          .eq('id', currentUserId)
-          .then(() => {})
-          .catch(err => console.error('[Analytics] Failed to persist login streak:', err.message));
-      }
       this.notify();
     } catch (err) {
       console.error('[Analytics] Failed to initialize:', err.message);
@@ -271,6 +260,7 @@ export const analyticsStore = {
     );
     return {
       ...localStats,
+      current_streak: getEffectiveStreak(localStats.current_streak, localStats.last_activity_date),
       activeLanguage: lang,
       lang_runs: langRuns,
       lang_errors: langErrors,

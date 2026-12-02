@@ -5,7 +5,7 @@
 // The frontend calls our own /api/ai endpoint — never Groq directly.
 // This keeps the key off the frontend bundle and works without rebuilding.
 
-import { analyticsStore } from './analytics.js';
+import { analyticsStore, toLocalDateStr } from './analytics.js';
 import { supabase } from './supabaseClient.js';
 
 /**
@@ -248,7 +248,7 @@ export async function compileC(code, stdin = '') {
     response = await fetch(COMPILE_URL, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ code, stdin }),
+      body:    JSON.stringify({ code, stdin, localDate: toLocalDateStr() }),
     });
   } catch (err) {
     // Network error — backend not running or no internet
@@ -306,7 +306,7 @@ export async function compilePython(code, stdin = '') {
         'Content-Type':  'application/json',
         ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
       },
-      body: JSON.stringify({ code, stdin, language: 'python' }),
+      body: JSON.stringify({ code, stdin, language: 'python', localDate: toLocalDateStr() }),
     });
   } catch (err) {
     const msg = err.message.includes('fetch')
@@ -361,7 +361,7 @@ export async function compileJava(code, stdin = '') {
         'Content-Type':  'application/json',
         ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
       },
-      body: JSON.stringify({ code, stdin, language: 'java' }),
+      body: JSON.stringify({ code, stdin, language: 'java', localDate: toLocalDateStr() }),
     });
   } catch (err) {
     const msg = err.message.includes('fetch')

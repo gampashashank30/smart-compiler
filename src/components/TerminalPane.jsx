@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import styles from './TerminalPane.module.css';
 import { classifyCompileError, extractLineHint, classifyError, classifyErrorDetails, extractRawMessage, extractLineHintForLanguage } from '../bugTracker.js';
+import { toLocalDateStr } from '../analytics.js';
 import { compilationHistoryStore } from '../compilationHistory.js';
 import { LANGUAGE_META } from '../constants.js';
 
@@ -211,6 +212,7 @@ const TerminalPane = forwardRef(function TerminalPane(
         type: 'run',
         code,
         language: lang,
+        localDate: toLocalDateStr(),
         cols: term.cols,
         rows: term.rows,
       }));

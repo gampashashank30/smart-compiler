@@ -54,6 +54,7 @@ try {
 // ISSUE 7 FIX: Accept short-lived tickets from /api/ws-ticket instead of raw JWTs.
 // Shared module avoids circular dependency with index.js.
 const { WS_TICKETS } = require('./ws-tickets');
+const { resolveActivityDate } = require('./date-utils');
 
 const execFileAsync = promisify(execFile);
 
@@ -64,11 +65,11 @@ const SUPABASE_URL     = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_U
 const SUPABASE_SVC_KEY = process.env.SUPABASE_SERVICE_KEY || '';
 const SUPABASE_ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY || '';
 
-function recordWsRun(userId, userEmail, language = 'c', isCleanRun = false) {
+function recordWsRun(userId, userEmail, language = 'c', isCleanRun = false, localDate = null) {
   if (!SUPABASE_URL || !userId || userId === 'local-dev-user') return;
   const bearerKey = SUPABASE_SVC_KEY || SUPABASE_ANON_KEY;
   if (!bearerKey) return;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = resolveActivityDate(localDate);
   const lang = ['c', 'java', 'python'].includes((language || '').toLowerCase())
     ? language.toLowerCase() : 'c';
   fetch(`${SUPABASE_URL}/rest/v1/rpc/record_user_run`, {
@@ -549,11 +550,11 @@ function attachWebSocketServer(httpServer) {
 
     // sendDone — records the run in Supabase then sends { type:'done', ... }.
     // isCleanRun = exitCode 0 (program completed without errors) AND not killed.
-    function sendDone(payload, currentLang) {
+    function sendDone(payload, currentLang, activityDate = null) {
       const u = req._wsUser;
       if (u?.id) {
         const isCleanRun = payload.exitCode === 0 && !payload.killed;
-        recordWsRun(u.id, u.email, currentLang || 'c', isCleanRun);
+        recordWsRun(u.id, u.email, currentLang || 'c', isCleanRun, activityDate);
       }
       send(payload);
     }
@@ -620,8 +621,9 @@ function attachWebSocketServer(httpServer) {
       // ── run: compile then execute ───────────────────────────────────────────────────────────────
       if (msg.type !== 'run') return;
 
-      const { code, stdin: providedStdin = '', language = 'c' } = msg;
+      const { code, stdin: providedStdin = '', language = 'c', localDate } = msg;
       const lang = (language || 'c').toLowerCase();
+      const runLocalDate = resolveActivityDate(localDate);
       cols = Math.max(10, msg.cols || 80);
       rows = Math.max(4,  msg.rows || 24);
 
@@ -702,7 +704,7 @@ function attachWebSocketServer(httpServer) {
               .replace(/File ".*[\\\/]main\.py"/g, 'File "main.py"')
               .trim();
             send({ type: 'compile-error', data: cleanErr || 'Python syntax error.' });
-            send({ type: 'done', exitCode: 1, timeMs: 0, killed: false, signal: null });
+            sendDone({ type: 'done', exitCode: 1, timeMs: 0, killed: false, signal: null }, lang, runLocalDate);
             cleanup();
             return;
           }
@@ -743,7 +745,7 @@ function attachWebSocketServer(httpServer) {
               if (cleaned) return;
               const timeMs = Date.now() - startTime;
               const killed = ec === 137 || sig === 9;
-              sendDone({ type: 'done', exitCode: ec ?? 0, timeMs, killed, signal: sig ?? null }, lang);
+              sendDone({ type: 'done', exitCode: ec ?? 0, timeMs, killed, signal: sig ?? null }, lang, runLocalDate);
               ptyProc = null;
               cleanup();
             });
@@ -756,7 +758,7 @@ function attachWebSocketServer(httpServer) {
             plainProc.on('close', (ec, sig) => {
               if (cleaned) return;
               const timeMs = Date.now() - startTime;
-              sendDone({ type: 'done', exitCode: ec ?? 0, timeMs, killed: ec === 137, signal: sig ?? null }, lang);
+              sendDone({ type: 'done', exitCode: ec ?? 0, timeMs, killed: ec === 137, signal: sig ?? null }, lang, runLocalDate);
               cleanup();
             });
             plainProc.on('error', err => {
@@ -778,7 +780,7 @@ function attachWebSocketServer(httpServer) {
         // Wandbox fallback for Python
         send({ type: 'engine', data: 'wandbox' });
         send({ type: 'status', data: 'running' });
-        await runWithWandbox(code, providedStdin, send, 'python');
+        await runWithWandbox(code, providedStdin, send, 'python', (payload) => sendDone(payload, 'python', runLocalDate));
         cleanup();
         return;
       }
@@ -833,7 +835,7 @@ function attachWebSocketServer(httpServer) {
 
           if (!javacOk) {
             send({ type: 'compile-error', data: javacOut.trim() || 'Java compilation failed.' });
-            send({ type: 'done', exitCode: 1, timeMs: 0, killed: false, signal: null });
+            sendDone({ type: 'done', exitCode: 1, timeMs: 0, killed: false, signal: null }, lang, runLocalDate);
             cleanup();
             return;
           }
@@ -874,7 +876,7 @@ function attachWebSocketServer(httpServer) {
             ptyProc.onExit(({ exitCode: ec, signal: sig }) => {
               if (cleaned) return;
               const timeMs = Date.now() - startTime;
-              sendDone({ type: 'done', exitCode: ec ?? 0, timeMs, killed: ec === 137, signal: sig ?? null }, lang);
+              sendDone({ type: 'done', exitCode: ec ?? 0, timeMs, killed: ec === 137, signal: sig ?? null }, lang, runLocalDate);
               ptyProc = null;
               cleanup();
             });
@@ -886,7 +888,7 @@ function attachWebSocketServer(httpServer) {
             plainProc.on('close', (ec, sig) => {
               if (cleaned) return;
               const timeMs = Date.now() - startTime;
-              sendDone({ type: 'done', exitCode: ec ?? 0, timeMs, killed: ec === 137, signal: sig ?? null }, lang);
+              sendDone({ type: 'done', exitCode: ec ?? 0, timeMs, killed: ec === 137, signal: sig ?? null }, lang, runLocalDate);
               cleanup();
             });
             plainProc.on('error', err => {
@@ -908,7 +910,7 @@ function attachWebSocketServer(httpServer) {
         // Wandbox fallback for Java
         send({ type: 'engine', data: 'wandbox' });
         send({ type: 'status', data: 'compiling' });
-        await runWithWandbox(code, providedStdin, send, 'java');
+        await runWithWandbox(code, providedStdin, send, 'java', (payload) => sendDone(payload, 'java', runLocalDate));
         cleanup();
         return;
       }
@@ -973,6 +975,7 @@ function attachWebSocketServer(httpServer) {
 
         if (localCompileTimeout || !localCompileOk) {
           send({ type: 'compile-error', data: localCompileMsg || 'Compilation failed.' });
+          sendDone({ type: 'done', exitCode: 1, timeMs: 0, killed: localCompileTimeout, signal: null }, lang, runLocalDate);
           cleanup();
           return;
         }
@@ -1014,7 +1017,7 @@ function attachWebSocketServer(httpServer) {
             if (cleaned) return;
             const timeMs = Date.now() - startTime;
             const killed = ec === 137 || sig === 9;
-            sendDone({ type: 'done', exitCode: ec ?? 1, timeMs, killed, signal: sig ?? null }, lang);
+            sendDone({ type: 'done', exitCode: ec ?? 1, timeMs, killed, signal: sig ?? null }, lang, runLocalDate);
             ptyProc = null;
             cleanup();
           });
@@ -1029,7 +1032,7 @@ function attachWebSocketServer(httpServer) {
             if (cleaned) return;
             const timeMs = Date.now() - startTime;
             const killed = code === 137 || sig === 'SIGKILL';
-            sendDone({ type: 'done', exitCode: code ?? 1, timeMs, killed, signal: sig ?? null }, lang);
+            sendDone({ type: 'done', exitCode: code ?? 1, timeMs, killed, signal: sig ?? null }, lang, runLocalDate);
             cleanup();
           });
           plainProc.on('error', err => {
@@ -1055,7 +1058,7 @@ function attachWebSocketServer(httpServer) {
         // Last resort: Wandbox batch API
         send({ type: 'engine', data: 'wandbox' });
         send({ type: 'status', data: 'compiling' });
-        await runWithWandbox(code, providedStdin, send);
+        await runWithWandbox(code, providedStdin, send, 'c', (payload) => sendDone(payload, 'c', runLocalDate));
         cleanup();
         return;
       }
@@ -1127,12 +1130,13 @@ function attachWebSocketServer(httpServer) {
           resetDockerCache();
           send({ type: 'engine', data: 'wandbox' });
           send({ type: 'status', data: 'compiling' });
-          await runWithWandbox(code, providedStdin, send);
+          await runWithWandbox(code, providedStdin, send, 'c', (payload) => sendDone(payload, 'c', runLocalDate));
           cleanup();
           return;
         }
 
         send({ type: 'compile-error', data: compileMsg || 'Compilation failed.' });
+        sendDone({ type: 'done', exitCode: 1, timeMs: 0, killed: compileTimeout, signal: null }, lang, runLocalDate);
         cleanup();
         return;
       }
@@ -1181,13 +1185,13 @@ function attachWebSocketServer(httpServer) {
           const timeMs = Date.now() - startTime;
           // exit 137 = SIGKILL (OOM or our TLE timer)
           const killed = ec === 137 || sig === 9;
-          send({
+          sendDone({
             type:     'done',
             exitCode: ec ?? 1,
             timeMs,
             killed,
             signal:   sig ?? null,
-          });
+          }, lang, runLocalDate);
           cleanup();
         });
 
@@ -1205,7 +1209,7 @@ function attachWebSocketServer(httpServer) {
           if (cleaned) return;
           const timeMs = Date.now() - startTime;
           const killed = code === 137 || sig === 'SIGKILL';
-          sendDone({ type: 'done', exitCode: code ?? 1, timeMs, killed, signal: sig ?? null }, lang);
+          sendDone({ type: 'done', exitCode: code ?? 1, timeMs, killed, signal: sig ?? null }, lang, runLocalDate);
           cleanup();
         });
 
@@ -1232,7 +1236,8 @@ function attachWebSocketServer(httpServer) {
 }
 
 // ── Wandbox batch fallback (no Docker) ───────────────────────────────────────
-async function runWithWandbox(code, stdin, send, language = 'c') {
+async function runWithWandbox(code, stdin, send, language = 'c', onDone = null) {
+  const emitDone = onDone || send;
   const startTime = Date.now();
   let compiler = WANDBOX_COMPILER;
   let payloadCode = code;
@@ -1292,7 +1297,7 @@ async function runWithWandbox(code, stdin, send, language = 'c') {
           if (isCompileError) {
             send({ type: 'compile-error', data: cMsg });
             // Always send done so the UI exits the 'compiling' state
-            sendDone({ type: 'done', exitCode: ec, timeMs: Date.now() - startTime, killed: false, signal: null }, lang);
+            emitDone({ type: 'done', exitCode: ec, timeMs: Date.now() - startTime, killed: false, signal: null });
             resolve();
             return;
           }
@@ -1318,7 +1323,7 @@ async function runWithWandbox(code, stdin, send, language = 'c') {
             send({ type: 'output', data: data.program_output.replace(/\r?\n/g, '\r\n') });
           }
 
-          sendDone({ type: 'done', exitCode: ec, timeMs: Date.now() - startTime, killed, signal: data.signal || null }, lang);
+          emitDone({ type: 'done', exitCode: ec, timeMs: Date.now() - startTime, killed, signal: data.signal || null });
         } catch {
           send({ type: 'error', data: 'Wandbox returned invalid response.' });
         }
