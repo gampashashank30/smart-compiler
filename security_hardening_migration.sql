@@ -129,13 +129,38 @@ END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
 -- Trigger function for deleting bug events
+-- Recomputes error_counts and error_breakdown from remaining bug_events per affected user
+-- so deleting one language's bugs never wipes other languages' stats.
 CREATE OR REPLACE FUNCTION public.reset_user_stats_on_bug_delete()
 RETURNS TRIGGER AS $$
+DECLARE
+  v_user_id UUID;
+  v_error_counts INT;
+  v_error_breakdown JSONB;
 BEGIN
-  UPDATE public.user_stats
-  SET error_counts = 0, error_breakdown = '{}'::jsonb
-  WHERE id = OLD.user_id;
-  RETURN OLD;
+  FOR v_user_id IN
+    SELECT DISTINCT user_id FROM old_rows
+  LOOP
+    SELECT
+      COALESCE(SUM(cnt), 0)::INT,
+      COALESCE(jsonb_object_agg(subtype, cnt), '{}'::jsonb)
+    INTO v_error_counts, v_error_breakdown
+    FROM (
+      SELECT subtype, COUNT(*)::INT AS cnt
+      FROM public.bug_events
+      WHERE user_id = v_user_id
+        AND subtype <> 'Successful Run'
+      GROUP BY subtype
+    ) sub;
+
+    UPDATE public.user_stats
+    SET
+      error_counts = COALESCE(v_error_counts, 0),
+      error_breakdown = COALESCE(v_error_breakdown, '{}'::jsonb)
+    WHERE id = v_user_id;
+  END LOOP;
+
+  RETURN NULL;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
@@ -149,5 +174,6 @@ EXECUTE FUNCTION public.update_user_stats_on_bug_insert();
 DROP TRIGGER IF EXISTS trg_reset_user_stats_on_bug_delete ON public.bug_events;
 CREATE TRIGGER trg_reset_user_stats_on_bug_delete
 AFTER DELETE ON public.bug_events
-FOR EACH ROW
+REFERENCING OLD TABLE AS old_rows
+FOR EACH STATEMENT
 EXECUTE FUNCTION public.reset_user_stats_on_bug_delete();

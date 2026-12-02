@@ -337,28 +337,18 @@ export const analyticsStore = {
     }
   },
 
-  syncLocalErrors(count, breakdown, language = null) {
+  // Local state sync only — DB user_stats.error_counts and error_breakdown
+  // are maintained authoritatively by PostgreSQL triggers on bug_events.
+  syncLocalErrors(count, breakdown, language = null, globalCountOverride = null) {
     const lang = language || activeLang || 'c';
     localStats.errors_by_lang[lang] = count;
     saveLangNum('errors', lang, count);
-    const globalCount = Object.values(localStats.errors_by_lang).reduce((sum, v) => sum + (v || 0), 0);
-    localStats.error_counts = globalCount;
-    localStats.error_breakdown = breakdown ?? {};
-    this.notify();
-
-    if (supabase && currentUserId && !supabase.isDummy) {
-      supabase
-        .from('user_stats')
-        .update({
-          error_counts: globalCount,
-          error_breakdown: localStats.error_breakdown,
-        })
-        .eq('id', currentUserId)
-        .then(() => {
-          window.dispatchEvent(new CustomEvent('analytics:updated'));
-        })
-        .catch(err => console.error('[Analytics] Failed to sync error stats to DB:', err.message));
+    const localSum = Object.values(localStats.errors_by_lang).reduce((sum, v) => sum + (v || 0), 0);
+    localStats.error_counts = globalCountOverride !== null ? globalCountOverride : localSum;
+    if (breakdown !== undefined && breakdown !== null) {
+      localStats.error_breakdown = breakdown;
     }
+    this.notify();
   },
 
   // Buffer and periodically save time spent

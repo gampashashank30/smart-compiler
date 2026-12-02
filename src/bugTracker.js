@@ -1151,12 +1151,16 @@ export const bugTrackerStore = {
               .select('error_counts, error_breakdown')
               .eq('id', this.userId)
               .single();
-            if (userStats && analyticsStore && typeof analyticsStore.syncLocalErrors === 'function') {
-              analyticsStore.syncLocalErrors(
-                userStats.error_counts || 0,
-                userStats.error_breakdown || {},
-                this.activeLanguage
-              );
+            if (analyticsStore && typeof analyticsStore.syncLocalErrors === 'function') {
+              for (const l of supportedLangs) {
+                const langErrCount = (this.sessionsByLang[l] || []).filter(s => s.subtype !== 'Successful Run').length;
+                analyticsStore.syncLocalErrors(
+                  langErrCount,
+                  userStats?.error_breakdown || {},
+                  l,
+                  userStats?.error_counts ?? null
+                );
+              }
             }
           } catch {}
           this._notify();
@@ -1231,6 +1235,7 @@ export const bugTrackerStore = {
             language: lang,
           });
         if (insertError) throw insertError;
+        window.dispatchEvent(new CustomEvent('analytics:updated'));
       } catch (err) {
         console.error('[BugTracker] Failed to persist bug to DB:', err.message);
       }
@@ -1250,14 +1255,26 @@ export const bugTrackerStore = {
     _persist([], lang);
     this._notify();
 
+    // Compute remaining breakdown across other languages so resetting one language
+    // does not wipe local error_breakdown for unaffected languages.
+    const remainingBreakdown = {};
+    for (const list of Object.values(this.sessionsByLang)) {
+      for (const s of (list || [])) {
+        if (s.subtype && s.subtype !== 'Successful Run') {
+          remainingBreakdown[s.subtype] = (remainingBreakdown[s.subtype] || 0) + 1;
+        }
+      }
+    }
+
     // Reset local analyticsStore for THIS language only (prevent cross-language contamination)
     if (analyticsStore && typeof analyticsStore.syncLocalErrors === 'function') {
-      analyticsStore.syncLocalErrors(0, {}, lang);
+      analyticsStore.syncLocalErrors(0, remainingBreakdown, lang);
     }
 
     if (supabase && !supabase.isDummy && this.userId) {
       try {
-        // Scoped to both user AND specific language (resets C without touching Java/Python)
+        // Scoped to both user AND specific language (resets C without touching Java/Python).
+        // The trg_reset_user_stats_on_bug_delete DB trigger recomputes user_stats from remaining rows.
         const { error: deleteError } = await supabase
           .from('bug_events')
           .delete()
@@ -1266,14 +1283,21 @@ export const bugTrackerStore = {
 
         if (deleteError) throw deleteError;
 
-        // Reset user_stats so Admin Dashboard also resets to 0 bugs
-        await supabase
+        // Read back authoritative user_stats recomputed by the DB trigger
+        const { data: userStats } = await supabase
           .from('user_stats')
-          .update({
-            error_counts: 0,
-            error_breakdown: {},
-          })
-          .eq('id', this.userId);
+          .select('error_counts, error_breakdown')
+          .eq('id', this.userId)
+          .single();
+
+        if (userStats && analyticsStore && typeof analyticsStore.syncLocalErrors === 'function') {
+          analyticsStore.syncLocalErrors(
+            0,
+            userStats.error_breakdown || {},
+            lang,
+            userStats.error_counts ?? 0
+          );
+        }
 
         window.dispatchEvent(new CustomEvent('analytics:updated'));
       } catch (err) {
