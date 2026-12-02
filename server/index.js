@@ -318,10 +318,10 @@ const aiLimiter = rateLimit({
   message: { error: 'Too many AI requests', message: 'Please wait a minute before trying again.' },
 });
 
-// Admin endpoints — low limit, any abuse is suspicious
+// Admin endpoints — moderate limit to support dashboard refreshes and quota edits
 const adminLimiter = rateLimit({
   windowMs:        60 * 1000,
-  max:             15,
+  max:             45,
   standardHeaders: true,
   legacyHeaders:   false,
   message: { error: 'Too many admin requests' },
@@ -564,7 +564,7 @@ app.get('/api/admin/is-admin', adminLimiter, async (req, res) => {
   if (!token) return res.json({ isAdmin: false });
   const supabaseUser = await verifySupabaseToken(token);
   if (!supabaseUser?.email) return res.json({ isAdmin: false });
-  return res.json({ isAdmin: ADMIN_EMAILS.includes(supabaseUser.email) });
+  return res.json({ isAdmin: ADMIN_EMAILS.includes(supabaseUser.email.toLowerCase()) });
 });
 
 // ── Admin analytics endpoint ───────────────────────────────────────────────
@@ -586,7 +586,7 @@ app.get('/api/admin/analytics', adminLimiter, async (req, res) => {
 
   const supabaseUser = await verifySupabaseToken(token);
   if (!supabaseUser?.email) return res.status(401).json({ error: 'Invalid token' });
-  if (!ADMIN_EMAILS.includes(supabaseUser.email)) {
+  if (!ADMIN_EMAILS.includes(supabaseUser.email.toLowerCase())) {
     return res.status(403).json({ error: 'Forbidden: Admin only' });
   }
 
@@ -598,25 +598,39 @@ app.get('/api/admin/analytics', adminLimiter, async (req, res) => {
   const apiKey = useServiceKey ? SUPABASE_SERVICE_KEY : SUPABASE_ANON_KEY;
 
   try {
-    // Query user_analytics and join user_stats
-    const apiRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/user_analytics?select=*,user_stats(*)`,
-      {
-        headers: {
-          'Authorization': `Bearer ${bearerToken}`,
-          'apikey':        apiKey,
-          'Content-Type':  'application/json',
-        },
-      }
-    );
+    // Paginate through PostgREST (default max 1,000 rows per request) so large user bases aren't truncated
+    const PAGE_SIZE = 1000;
+    const MAX_PAGES = 100;
+    const rawRows = [];
 
-    if (!apiRes.ok) {
-      const errText = await apiRes.text();
-      console.error('[/api/admin/analytics] Supabase error:', errText);
-      return res.status(502).json({ error: 'Database error' });
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const start = page * PAGE_SIZE;
+      const end = start + PAGE_SIZE - 1;
+      const apiRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/user_analytics?select=*,user_stats(*)&order=id.asc`,
+        {
+          headers: {
+            'Authorization': `Bearer ${bearerToken}`,
+            'apikey':        apiKey,
+            'Content-Type':  'application/json',
+            'Range-Unit':    'items',
+            'Range':         `${start}-${end}`,
+          },
+        }
+      );
+
+      if (!apiRes.ok) {
+        const errText = await apiRes.text();
+        console.error('[/api/admin/analytics] Supabase error:', errText);
+        return res.status(502).json({ error: 'Database error' });
+      }
+
+      const pageRows = await apiRes.json();
+      if (!Array.isArray(pageRows) || pageRows.length === 0) break;
+      rawRows.push(...pageRows);
+      if (pageRows.length < PAGE_SIZE) break;
     }
 
-    const rawRows = await apiRes.json();
     // Flatten rows so the frontend AdminDashboard component receives the expected flat structure
     const rows = rawRows.map(r => {
       const stats = Array.isArray(r.user_stats) ? r.user_stats[0] : r.user_stats;
@@ -658,19 +672,49 @@ app.patch('/api/admin/set-token-limit', adminLimiter, async (req, res) => {
 
   // 3. Validate input
   const { userId, tokenLimit } = req.body ?? {};
-  if (!userId || typeof userId !== 'string') {
-    return res.status(400).json({ error: 'userId is required' });
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!userId || typeof userId !== 'string' || !UUID_RE.test(userId)) {
+    return res.status(400).json({ error: 'Valid userId (UUID) is required' });
   }
-  const newLimit = parseInt(tokenLimit, 10);
-  if (isNaN(newLimit) || newLimit < 1000 || newLimit > 500000) {
-    return res.status(400).json({ error: 'tokenLimit must be between 1,000 and 500,000' });
+  const newLimit = Number(tokenLimit);
+  if (!Number.isInteger(newLimit) || newLimit < 1000 || newLimit > 500000) {
+    return res.status(400).json({ error: 'tokenLimit must be an integer between 1,000 and 500,000' });
   }
 
-  // 4. Update user_stats using service role key
+  // 4. Verify current usage and update user_stats using service role key
   if (!SUPABASE_SERVICE_KEY) {
     return res.status(503).json({ error: 'SUPABASE_SERVICE_KEY not configured on server' });
   }
   try {
+    const statsRes = await fetch(
+      `${SUPABASE_URL}/rest/v1/user_stats?id=eq.${userId}&select=id,ai_tokens_used`,
+      {
+        headers: {
+          'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
+          'apikey':        SUPABASE_SERVICE_KEY,
+          'Content-Type':  'application/json',
+        },
+      }
+    );
+
+    if (!statsRes.ok) {
+      const errText = await statsRes.text();
+      console.error('[/api/admin/set-token-limit] Supabase lookup error:', errText);
+      return res.status(502).json({ error: 'Database error' });
+    }
+
+    const statsRows = await statsRes.json();
+    if (!Array.isArray(statsRows) || statsRows.length === 0) {
+      return res.status(404).json({ error: 'User stats record not found' });
+    }
+
+    const tokensUsed = statsRows[0].ai_tokens_used ?? 0;
+    if (newLimit < tokensUsed) {
+      return res.status(400).json({
+        error: `Token limit (${newLimit.toLocaleString()}) cannot be less than tokens already used (${tokensUsed.toLocaleString()})`,
+      });
+    }
+
     const updateRes = await fetch(
       `${SUPABASE_URL}/rest/v1/user_stats?id=eq.${userId}`,
       {
@@ -691,7 +735,7 @@ app.patch('/api/admin/set-token-limit', adminLimiter, async (req, res) => {
       return res.status(502).json({ error: 'Database error' });
     }
 
-    console.log(`[Admin] Admin updated quota limit for userId=${userId}`);
+    console.log(`[Admin] Admin updated quota limit for userId=${userId} to ${newLimit}`);
     return res.json({ success: true, userId, tokenLimit: newLimit });
   } catch (err) {
     console.error('[/api/admin/set-token-limit] Error:', err.message);
