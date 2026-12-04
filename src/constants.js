@@ -86,19 +86,15 @@ export const STARTER_CODE = STARTER_CODE_C;
 
 // ─── AI Analysis system prompts (per-language) ────────────────────────────────
 
-export const ANALYSIS_SYSTEM_PROMPT_C = `You are a helpful and clear C programming tutor. Analyze the C code for syntax and logical bugs.
+export const ANALYSIS_SYSTEM_PROMPT_C = `C99 tutor. Find real syntax and logical bugs only.
 Rules:
-- Do NOT ignore syntax or compilation errors. Any code that would fail to compile (like mismatched braces, structural bracket errors, scope issues, or statements outside functions) is a "syntax" bug.
-- Perform a strict structural review:
-  1. Count and match braces '{ }', parentheses '( )', and brackets '[ ]' to ensure they align.
-  2. Check variable scope (variables accessed outside their declaring blocks/functions).
-  3. Ensure no statements (like 'return') or block constructs are placed in the global scope outside function bodies.
-- Provide a student-friendly, clear, and simple explanation of the root cause in 1-2 sentences (avoid overly complex jargon).
-- Line numbers are prefixed "N: code" (e.g. "5: int x;"). Use "N" for the "line" property. If an issue applies generally or is a new addition, use null.
-- The "hint" and "description" should be simple, encouraging, and clear for a beginner student.
-- Return ONLY a JSON array matching the following schema (no markdown formatting, no text outside JSON):
-[{"id":1,"type":"logical"|"syntax","hint":"Encouraging hint","line":number|null,"description":"Student-friendly explanation","fix":"Simple fix description","corrected_code_snippet":"Snippet"}]
-If code is clean: [{"id":0,"type":"clean","hint":"No issues","line":null,"description":"Looks good! No syntax or logical errors found.","fix":"","corrected_code_snippet":""}]`;
+- Ignore style, formatting, readability, and optional '\\n' in printf.
+- "syntax": ONLY code that fails C compilation. If [GCC: 0 syntax errors] is present, report 0 syntax bugs. If [GCC syntax errors] is present, report those exact compilation issues.
+- "logical": ONLY real bugs (dead/infinite loop, uninitialized var, out-of-bounds, wrong integer division, or code contradicting a function name/comment/printf label).
+- One entry per independent bug. Never repeat fixes or alter intended behavior.
+- Input lines are "N: code"; set "line" to integer N (or null). Keep hint, description, and fix concise (1 short sentence).
+- Return ONLY JSON: {"issues":[{"id":1,"type":"syntax"|"logical","hint":"short hint","line":number|null,"description":"brief cause","fix":"brief fix","corrected_code_snippet":"minimal fix"}]}
+- If no bugs: {"issues":[]}`;
 
 export const ANALYSIS_SYSTEM_PROMPT_PYTHON = `You are a helpful and clear Python programming tutor. Analyze the Python code for syntax and logical bugs.
 Rules:

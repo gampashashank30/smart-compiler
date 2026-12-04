@@ -812,5 +812,87 @@ function httpsPost(url, body, timeoutMs = 20_000) {
   });
 }
 
-module.exports = { execute, isDockerReady, resetDockerCache, checkDangerousCode };
+/**
+ * Fast, syntax-only C99 check via local GCC (no linking, no binary execution).
+ * Returns compact diagnostics without source-line caret echoes to minimize LLM tokens.
+ * @param {string} code
+ * @returns {Promise<{ checked: boolean, hasErrors: boolean, errors: string }>}
+ */
+async function checkCSyntax(code) {
+  if (typeof code !== 'string' || !code.trim()) {
+    return { checked: false, hasErrors: false, errors: '' };
+  }
+  if (checkDangerousCode(code, 'c')) {
+    return { checked: false, hasErrors: false, errors: '' };
+  }
+  const localGcc = await isLocalGccReady();
+  if (!localGcc) {
+    return { checked: false, hasErrors: false, errors: '' };
+  }
+
+  const baseTmp = process.env.COMPILER_TMP_DIR || os.tmpdir();
+  const tmpDir  = path.join(baseTmp, `sc-syntax-${uuidv4()}`);
+  const srcFile = path.join(tmpDir, 'main.c');
+
+  try {
+    fs.mkdirSync(tmpDir, { recursive: true });
+    fs.writeFileSync(srcFile, code, 'utf8');
+
+    let diagOut = '';
+    let exitCode = 1;
+    let timedOut = false;
+
+    await new Promise((resolve) => {
+      const proc = spawn(
+        'gcc',
+        [srcFile, '-fsyntax-only', '-std=c99', '-fno-diagnostics-show-caret', '-fmax-errors=5'],
+        { stdio: ['ignore', 'pipe', 'pipe'], env: getCleanEnv() }
+      );
+      proc.stdout.on('data', d => { if (diagOut.length < 8192) diagOut += d.toString(); });
+      proc.stderr.on('data', d => { if (diagOut.length < 8192) diagOut += d.toString(); });
+      const t = setTimeout(() => {
+        timedOut = true;
+        proc.kill('SIGKILL');
+        resolve();
+      }, 4000);
+      proc.on('close', (c) => {
+        clearTimeout(t);
+        exitCode = c ?? 1;
+        resolve();
+      });
+      proc.on('error', () => {
+        clearTimeout(t);
+        resolve();
+      });
+    });
+
+    if (timedOut) {
+      return { checked: false, hasErrors: false, errors: '' };
+    }
+    if (exitCode === 0) {
+      return { checked: true, hasErrors: false, errors: '' };
+    }
+
+    const lines = diagOut
+      .split(/\r?\n/)
+      .map(l => l.trim())
+      .filter(Boolean)
+      .filter(l => !/:\s*In function\b/i.test(l) && !/:\s*note:/i.test(l) && !/^compilation terminated/i.test(l));
+
+    const errorLines = lines.filter(l => /:\s*(?:fatal )?error:/i.test(l));
+    const chosen = (errorLines.length > 0 ? errorLines : lines)
+      .slice(0, 5)
+      .map(l => l.replace(/^.*?main\.c:(\d+):(?:\d+:)?\s*/i, 'L$1: '))
+      .join('\n')
+      .slice(0, 320);
+
+    return { checked: true, hasErrors: true, errors: chosen };
+  } catch {
+    return { checked: false, hasErrors: false, errors: '' };
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+
+module.exports = { execute, checkCSyntax, isDockerReady, resetDockerCache, checkDangerousCode };
 

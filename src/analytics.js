@@ -277,6 +277,29 @@ export const analyticsStore = {
     return localStats.ai_tokens_used >= (localStats.token_limit ?? 15000);
   },
 
+  // Fetch authoritative token usage and limit from Supabase so admin quota updates
+  // apply immediately without requiring a full page reload.
+  async refreshQuota() {
+    if (!supabase || !currentUserId || typeof supabase.from !== 'function') {
+      return this.getStats();
+    }
+    try {
+      const { data, error } = await supabase
+        .from('user_stats')
+        .select('ai_tokens_used, token_limit')
+        .eq('id', currentUserId)
+        .maybeSingle();
+      if (!error && data) {
+        localStats.ai_tokens_used = data.ai_tokens_used ?? localStats.ai_tokens_used;
+        localStats.token_limit = data.token_limit ?? localStats.token_limit;
+        this.notify();
+      }
+    } catch (err) {
+      console.warn('[Analytics] Failed to refresh quota:', err.message);
+    }
+    return this.getStats();
+  },
+
   // Record token usage — LOCAL STATE ONLY.
   // The server (/api/ai) is the single source of truth for ai_tokens_used in Supabase.
   // Writing here too caused every AI call to double-count tokens.

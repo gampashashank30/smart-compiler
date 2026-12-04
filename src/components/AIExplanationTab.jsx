@@ -134,12 +134,25 @@ function TypeBadge({ type }) {
 }
 
 function AggregatedCard({ issues }) {
-  // Filter real issues only
-  const real = issues.filter(i => i.type !== 'clean');
+  // Filter real issues only and deduplicate identical findings/fix snippets
+  const rawReal = issues.filter(i => i.type !== 'clean');
+  const seenIssues = new Set();
+  const real = rawReal.filter(i => {
+    const key = `${i.line ?? ''}|${i.type ?? ''}|${(i.hint || i.description || '').trim().toLowerCase()}`;
+    if (seenIssues.has(key)) return false;
+    seenIssues.add(key);
+    return true;
+  });
   if (!real.length) return null;
 
   const hints = real.map(i => i.hint).filter(Boolean);
-  const fixes  = real.filter(i => i.corrected_code_snippet);
+  const seenSnippets = new Set();
+  const fixes = real.filter(i => {
+    const snippet = (i.corrected_code_snippet || '').trim();
+    if (!snippet || seenSnippets.has(snippet)) return false;
+    seenSnippets.add(snippet);
+    return true;
+  });
 
   return (
     <div className={styles.aggCard}>
@@ -189,7 +202,7 @@ function AggregatedCard({ issues }) {
               )}
               <TypeBadge type={issue.type} />
               <span style={{ fontSize: '12.5px', color: '#374151', lineHeight: '1.5', flex: 1, minWidth: '120px' }}>
-                {issue.hint || issue.description || '—'}
+                {issue.description || issue.hint || '—'}
               </span>
             </div>
           ))}
@@ -320,6 +333,7 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
 
   const [applied, setApplied]           = useState(false);
   const [showAllNotes, setShowAllNotes] = useState(false);
+  const lastAppliedCodeRef              = useRef(null);
 
   // ── Chat + Explain state ──
   const [selectedModel, setSelectedModel] = useState(AI_MODELS[0].id);
@@ -335,31 +349,40 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages, isChatting]);
 
-  // Reset stale analysis state whenever the selected language changes.
-  // Without this, old C analysis results stay visible when the user switches to Python/Java.
+  // Reset stale analysis state whenever the code or selected language changes,
+  // preserving the "Applied" confirmation banner immediately after Apply to editor.
   useEffect(() => {
+    if (lastAppliedCodeRef.current !== null && code === lastAppliedCodeRef.current) {
+      lastAppliedCodeRef.current = null;
+      return;
+    }
     setIssues(null);
     setAnalysisError(null);
     setCorrectedCode(null);
     setLearningNotes(null);
     setApplied(false);
     setShowAllNotes(false);
-  }, [selectedLanguage]);
+  }, [code, selectedLanguage]);
 
   /* ── Analyze ── */
   const handleAnalyze = useCallback(async () => {
+    setIssues(null);
+    setAnalysisError(null);
+    setCorrectedCode(null);
+    setLearningNotes(null);
+    setApplied(false);
+    setShowAllNotes(false);
+
+    if (analyticsStore.isLimitReached()) {
+      await analyticsStore.refreshQuota();
+    }
     const stats = analyticsStore.getStats();
     if (analyticsStore.isLimitReached()) {
       setAnalysisError(`You have used ${stats.ai_tokens_used}/${stats.token_limit} tokens according to your limit for AI analysis.`);
       return;
     }
+
     setIsAnalyzing(true);
-    setIssues(null);
-    setAnalysisError(null);
-    setCorrectedCode(null);
-    setLearningNotes(null);
-    setApplied(false);
-    setShowAllNotes(false);
     try {
       // Prepend line numbers so the AI sees exact line positions
       const numberedCode = code.split('\n').map((line, i) => `${i + 1}: ${line}`).join('\n');
@@ -368,54 +391,73 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
         : selectedLanguage === 'java'
         ? ANALYSIS_SYSTEM_PROMPT_JAVA
         : ANALYSIS_SYSTEM_PROMPT_C;
-      const raw = await callClaude(sysPrompt, 'Code:\n' + numberedCode);
-      let parsed = parseJSON(raw);
+      const raw = await callClaude(sysPrompt, 'Code:\n' + numberedCode, {
+        model: selectedModel,
+        analysisMeta: { mode: 'analyze', language: selectedLanguage },
+      });
 
-      if (parsed !== null && !Array.isArray(parsed) && typeof parsed === 'object') {
-        const vals = Object.values(parsed);
-        const arrVal = vals.find(v => Array.isArray(v));
-        if (arrVal) {
-          parsed = arrVal;
-        } else if (vals.every(v => v && typeof v === 'object' && ('type' in v || 'id' in v))) {
-          parsed = vals;
-        } else if ('type' in parsed || 'id' in parsed) {
-          parsed = [parsed];
-        } else {
-          const rawText = JSON.stringify(parsed);
-          parsed = [{ id: 1, type: 'logical', hint: 'See description', line: null,
-                      description: rawText.slice(0, 120), fix: '', corrected_code_snippet: '' }];
-        }
-      }
-
-      if (!Array.isArray(parsed) || parsed.length === 0) {
+      let parsed = null;
+      let parseFailed = false;
+      try {
+        parsed = parseJSON(raw);
+      } catch {
         const arrMatch = raw.match(/\[[\s\S]*\]/);
         if (arrMatch) {
-          try { parsed = JSON.parse(arrMatch[0]); } catch (_) { /* ignore */ }
+          try { parsed = JSON.parse(arrMatch[0]); } catch { parseFailed = true; }
+        } else {
+          parseFailed = true;
         }
       }
 
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        parsed = [{ id: 0, type: 'clean', hint: 'Analysis inconclusive', line: null,
-                    description: 'No issues were detected, or the AI response could not be parsed.',
+      if (!parseFailed && parsed !== null && !Array.isArray(parsed) && typeof parsed === 'object') {
+        if (Array.isArray(parsed.issues)) {
+          parsed = parsed.issues;
+        } else {
+          const vals = Object.values(parsed);
+          const arrVal = vals.find(v => Array.isArray(v));
+          if (arrVal) {
+            parsed = arrVal;
+          } else if (vals.length > 0 && vals.every(v => v && typeof v === 'object' && ('type' in v || 'id' in v))) {
+            parsed = vals;
+          } else if ('type' in parsed || 'id' in parsed) {
+            parsed = [parsed];
+          } else {
+            parseFailed = true;
+          }
+        }
+      }
+
+      if (parseFailed || !Array.isArray(parsed)) {
+        setAnalysisError('Could not parse the AI analysis response. Please try running analysis again.');
+        return;
+      }
+
+      if (parsed.length === 0) {
+        parsed = [{ id: 0, type: 'clean', hint: 'No issues', line: null,
+                    description: 'Looks good! No syntax or logical errors found.',
                     fix: '', corrected_code_snippet: '' }];
       }
 
       setIssues(parsed);
     } catch (err) {
       console.error('Analysis error:', err);
-      if (err.message.includes('Limit Reached') || err.message.includes('limit reached') || analyticsStore.isLimitReached()) {
-        setAnalysisError(`You have used ${stats.ai_tokens_used}/${stats.token_limit} tokens according to your limit for AI analysis.`);
+      const latestStats = analyticsStore.getStats();
+      if (err.message.includes('Limit Reached') || err.message.includes('limit reached') || err.message.includes('Token limit reached') || analyticsStore.isLimitReached()) {
+        setAnalysisError(`You have used ${latestStats.ai_tokens_used}/${latestStats.token_limit} tokens according to your limit for AI analysis.`);
       } else {
         setAnalysisError(`Analysis failed: ${err.message.replace(/\.+$/, '')}. Check your connection and try again.`);
       }
     } finally {
       setIsAnalyzing(false);
     }
-  }, [code, selectedLanguage]); // selectedLanguage MUST be here — it selects the system prompt
+  }, [code, selectedLanguage, selectedModel]); // selectedLanguage & selectedModel select prompt and model
 
   /* ── Generate corrected code ── */
   const handleGenerate = useCallback(async () => {
     if (!issues) return;
+    if (analyticsStore.isLimitReached()) {
+      await analyticsStore.refreshQuota();
+    }
     const stats = analyticsStore.getStats();
     if (analyticsStore.isLimitReached()) {
       setGenerateError(`You have used ${stats.ai_tokens_used}/${stats.token_limit} tokens according to your limit for AI analysis.`);
@@ -433,7 +475,7 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
         .join('\n');
       const langLabel = selectedLanguage === 'python' ? 'Python' : selectedLanguage === 'java' ? 'Java' : 'C';
       const raw    = await callClaude(CORRECTION_SYSTEM_PROMPT(langLabel),
-        `${langLabel} Code:\n${code}\n\nIssues:\n${issuesSummary}`);
+        `${langLabel} Code:\n${code}\n\nIssues:\n${issuesSummary}`, { model: selectedModel });
       const parsed = parseJSON(raw);
       const rawCode = parsed.corrected_code ?? '';
       const cleanCode = sanitizeAiCode(rawCode);
@@ -441,15 +483,16 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
       setLearningNotes(parsed.learning_notes ?? []);
     } catch (err) {
       console.error('Generate error:', err);
-      if (err.message.includes('Limit Reached') || err.message.includes('limit reached') || analyticsStore.isLimitReached()) {
-        setGenerateError(`You have used ${stats.ai_tokens_used}/${stats.token_limit} tokens according to your limit for AI analysis.`);
+      const latestStats = analyticsStore.getStats();
+      if (err.message.includes('Limit Reached') || err.message.includes('limit reached') || err.message.includes('Token limit reached') || analyticsStore.isLimitReached()) {
+        setGenerateError(`You have used ${latestStats.ai_tokens_used}/${latestStats.token_limit} tokens according to your limit for AI analysis.`);
       } else {
         setGenerateError(`Could not generate the fix: ${err.message}. Please try again.`);
       }
     } finally {
       setIsGenerating(false);
     }
-  }, [code, issues]);
+  }, [code, issues, selectedLanguage, selectedModel]);
 
   /* ── Explain Code ── */
   const handleExplain = useCallback(async () => {
@@ -517,6 +560,7 @@ Answer the student's question clearly, accurately, and concisely. If they have e
   /* ── Apply fix ── */
   const handleApplyFix = useCallback(() => {
     if (correctedCode && !applied) {
+      lastAppliedCodeRef.current = correctedCode;
       onApplyFix(correctedCode);
       setApplied(true);
     }

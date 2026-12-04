@@ -16,9 +16,12 @@ import { supabase } from './supabaseClient.js';
  * @returns {Promise<string>}
  */
 export async function callClaude(systemPrompt, userMessage, opts = {}) {
-  // Enforce the token limit per user
+  // Enforce the token limit per user (refresh from DB first if local cache says over-limit)
   if (analyticsStore.isLimitReached()) {
-    throw new Error('AI Limit Reached: You have used all of your free AI tokens. Upgrade to continue.');
+    await analyticsStore.refreshQuota();
+    if (analyticsStore.isLimitReached()) {
+      throw new Error('AI Limit Reached: You have used all of your free AI tokens. Upgrade to continue.');
+    }
   }
 
   // Attach the Supabase JWT so the server can verify the user is logged in
@@ -41,8 +44,9 @@ export async function callClaude(systemPrompt, userMessage, opts = {}) {
   const body = {
     systemPrompt,
     userMessage,
-    ...(opts.model    ? { model:    opts.model    } : {}),
-    ...(opts.messages ? { messages: opts.messages } : {}),
+    ...(opts.model        ? { model:        opts.model        } : {}),
+    ...(opts.messages     ? { messages:     opts.messages     } : {}),
+    ...(opts.analysisMeta ? { analysisMeta: opts.analysisMeta } : {}),
   };
 
   const response = await fetch('/api/ai', {
@@ -56,6 +60,9 @@ export async function callClaude(systemPrompt, userMessage, opts = {}) {
 
   if (!response.ok) {
     const errBody = await response.text();
+    if (response.status === 429) {
+      await analyticsStore.refreshQuota();
+    }
     throw new Error(`API error ${response.status}: ${errBody}`);
   }
 

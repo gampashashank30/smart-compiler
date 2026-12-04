@@ -1151,6 +1151,7 @@ export default function AnalyticsPanel({ onClose, selectedLanguage = 'c' }) {
   }, [selectedLanguage]);
 
   useEffect(() => {
+    analyticsStore.refreshQuota();
     const unsub = analyticsStore.subscribe((newCloudStats) => {
       setCloudStats(newCloudStats);
     });

@@ -33,7 +33,7 @@ process.on('unhandledRejection', (reason) => {
 const helmet         = require('helmet');
 const rateLimit      = require('express-rate-limit');
 const cors           = require('cors');
-const { execute, isDockerReady, resetDockerCache } = require('./executor');
+const { execute, checkCSyntax, isDockerReady, resetDockerCache } = require('./executor');
 const { attachWebSocketServer } = require('./ws-executor');
 // ISSUE 7 FIX: Shared ticket store — no circular dependency
 const { WS_TICKETS } = require('./ws-tickets');
@@ -356,7 +356,7 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
     return res.status(401).json({ error: 'Unauthorized: Invalid or expired session. Please log in again.' });
   }
 
-  const { systemPrompt, userMessage, model: reqModel, messages: reqMessages } = req.body ?? {};
+  const { systemPrompt, userMessage, model: reqModel, messages: reqMessages, analysisMeta } = req.body ?? {};
 
   // ── 3. Input size limits ──────────────────────────────────────────────────
   // userMessage can be empty when the caller sends a messages array (multi-turn chat)
@@ -458,6 +458,23 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
     targetModel = DEFAULT_MODEL;
   }
 
+  // Optional C syntax pre-check via local GCC (ground-truth compilation check, minimal tokens)
+  let effectiveUserMessage = userMessage || '';
+  const isAnalyzeMode = analysisMeta?.mode === 'analyze';
+  if (isAnalyzeMode && analysisMeta?.language === 'c' && typeof userMessage === 'string') {
+    const rawCode = userMessage
+      .replace(/^Code:\r?\n/, '')
+      .split(/\r?\n/)
+      .map(line => line.replace(/^\d+:\s?/, ''))
+      .join('\n');
+    const gccCheck = await checkCSyntax(rawCode).catch(() => ({ checked: false }));
+    if (gccCheck.checked) {
+      effectiveUserMessage += gccCheck.hasErrors && gccCheck.errors
+        ? `\n[GCC syntax errors:\n${gccCheck.errors}]`
+        : '\n[GCC: 0 syntax errors]';
+    }
+  }
+
   // Helper function to query OpenRouter with a specific model
   const queryOpenRouter = async (apiKey, modelToUse) => {
     const promptLower = (systemPrompt || '').toLowerCase();
@@ -467,12 +484,13 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
       ? [{ role: 'system', content: systemPrompt || '' }, ...reqMessages]
       : [
           { role: 'system', content: systemPrompt || '' },
-          { role: 'user',   content: userMessage  || '' },
+          { role: 'user',   content: effectiveUserMessage },
         ];
 
     const payload = {
       model: modelToUse,
-      max_tokens: 4096,
+      max_tokens: isAnalyzeMode ? 1024 : 4096,
+      ...(isAnalyzeMode ? { temperature: 0 } : {}),
       messages: chatMessages,
       ...(wantsJsonObject ? { response_format: { type: 'json_object' } } : {}),
     };
