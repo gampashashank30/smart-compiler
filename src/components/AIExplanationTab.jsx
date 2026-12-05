@@ -334,6 +334,8 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
   const [applied, setApplied]           = useState(false);
   const [showAllNotes, setShowAllNotes] = useState(false);
   const lastAppliedCodeRef              = useRef(null);
+  const analysisRequestIdRef            = useRef(0);
+  const generateRequestIdRef            = useRef(0);
 
   // ── Chat + Explain state ──
   const [selectedModel, setSelectedModel] = useState(AI_MODELS[0].id);
@@ -356,8 +358,13 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
       lastAppliedCodeRef.current = null;
       return;
     }
+    analysisRequestIdRef.current += 1;
+    generateRequestIdRef.current += 1;
+    setIsAnalyzing(false);
+    setIsGenerating(false);
     setIssues(null);
     setAnalysisError(null);
+    setGenerateError(null);
     setCorrectedCode(null);
     setLearningNotes(null);
     setApplied(false);
@@ -366,8 +373,11 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
 
   /* ── Analyze ── */
   const handleAnalyze = useCallback(async () => {
+    const requestId = ++analysisRequestIdRef.current;
+    generateRequestIdRef.current += 1;
     setIssues(null);
     setAnalysisError(null);
+    setGenerateError(null);
     setCorrectedCode(null);
     setLearningNotes(null);
     setApplied(false);
@@ -375,6 +385,7 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
 
     if (analyticsStore.isLimitReached()) {
       await analyticsStore.refreshQuota();
+      if (requestId !== analysisRequestIdRef.current) return;
     }
     const stats = analyticsStore.getStats();
     if (analyticsStore.isLimitReached()) {
@@ -395,6 +406,7 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
         model: selectedModel,
         analysisMeta: { mode: 'analyze', language: selectedLanguage },
       });
+      if (requestId !== analysisRequestIdRef.current) return;
 
       let parsed = null;
       let parseFailed = false;
@@ -440,6 +452,7 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
 
       setIssues(parsed);
     } catch (err) {
+      if (requestId !== analysisRequestIdRef.current) return;
       console.error('Analysis error:', err);
       const latestStats = analyticsStore.getStats();
       if (err.message.includes('Limit Reached') || err.message.includes('limit reached') || err.message.includes('Token limit reached') || analyticsStore.isLimitReached()) {
@@ -448,15 +461,19 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
         setAnalysisError(`Analysis failed: ${err.message.replace(/\.+$/, '')}. Check your connection and try again.`);
       }
     } finally {
-      setIsAnalyzing(false);
+      if (requestId === analysisRequestIdRef.current) {
+        setIsAnalyzing(false);
+      }
     }
   }, [code, selectedLanguage, selectedModel]); // selectedLanguage & selectedModel select prompt and model
 
   /* ── Generate corrected code ── */
   const handleGenerate = useCallback(async () => {
     if (!issues) return;
+    const requestId = ++generateRequestIdRef.current;
     if (analyticsStore.isLimitReached()) {
       await analyticsStore.refreshQuota();
+      if (requestId !== generateRequestIdRef.current) return;
     }
     const stats = analyticsStore.getStats();
     if (analyticsStore.isLimitReached()) {
@@ -476,12 +493,14 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
       const langLabel = selectedLanguage === 'python' ? 'Python' : selectedLanguage === 'java' ? 'Java' : 'C';
       const raw    = await callClaude(CORRECTION_SYSTEM_PROMPT(langLabel),
         `${langLabel} Code:\n${code}\n\nIssues:\n${issuesSummary}`, { model: selectedModel });
+      if (requestId !== generateRequestIdRef.current) return;
       const parsed = parseJSON(raw);
       const rawCode = parsed.corrected_code ?? '';
       const cleanCode = sanitizeAiCode(rawCode);
       setCorrectedCode(cleanCode);
       setLearningNotes(parsed.learning_notes ?? []);
     } catch (err) {
+      if (requestId !== generateRequestIdRef.current) return;
       console.error('Generate error:', err);
       const latestStats = analyticsStore.getStats();
       if (err.message.includes('Limit Reached') || err.message.includes('limit reached') || err.message.includes('Token limit reached') || analyticsStore.isLimitReached()) {
@@ -490,7 +509,9 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
         setGenerateError(`Could not generate the fix: ${err.message}. Please try again.`);
       }
     } finally {
-      setIsGenerating(false);
+      if (requestId === generateRequestIdRef.current) {
+        setIsGenerating(false);
+      }
     }
   }, [code, issues, selectedLanguage, selectedModel]);
 

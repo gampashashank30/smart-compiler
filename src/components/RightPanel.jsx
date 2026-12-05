@@ -67,13 +67,18 @@ const RightPanel = forwardRef(function RightPanel(
           />
         </div>
 
-        {activeTab === 'ai' && (
+        {/* AI Explanation stays mounted (so pending/completed analyses persist across panel switches) */}
+        <div style={{
+          display:  activeTab === 'ai' ? 'block' : 'none',
+          position: 'absolute',
+          inset:    0,
+        }}>
           <AIExplanationTab
             code={code}
             onApplyFix={onApplyFix}
             selectedLanguage={selectedLanguage}
           />
-        )}
+        </div>
       </div>
     </div>
   );
