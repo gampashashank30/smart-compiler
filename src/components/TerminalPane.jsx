@@ -73,6 +73,8 @@ const TerminalPane = forwardRef(function TerminalPane(
   const capturingRef = useRef(false);
   // Track whether a compile-error was already handled (to suppress the 'done' footer)
   const hadCompileErrorRef = useRef(false);
+  // Track whether the current WS run reached a terminal state (done/compile-error/error/killed)
+  const finishedRef = useRef(true);
 
   // ── Initialise xterm.js once ─────────────────────────────────────────────
   useEffect(() => {
@@ -182,13 +184,19 @@ const TerminalPane = forwardRef(function TerminalPane(
 
     const lang = runLanguage || selectedLanguage || 'c';
 
-    // Close any existing connection
+    // Close any existing connection cleanly without triggering stale error/close callbacks
     if (wsRef.current) {
-      try { wsRef.current.close(); } catch { }
+      const oldWs = wsRef.current;
       wsRef.current = null;
+      oldWs.onopen = null;
+      oldWs.onmessage = null;
+      oldWs.onerror = null;
+      oldWs.onclose = null;
+      try { oldWs.close(); } catch { }
     }
 
     runningRef.current = false;
+    finishedRef.current = false;
     localEchoRef.current = '';
     outputBufRef.current = '';
     capturingRef.current = false;
@@ -206,7 +214,8 @@ const TerminalPane = forwardRef(function TerminalPane(
     wsRef.current = ws;
 
     ws.onopen = () => {
-      // Token was already sent via the WS URL ?token= query param during the
+      if (wsRef.current !== ws) return;
+      // Token was already sent via the WS ticket during the
       // HTTP upgrade — no need to resend it here.
       ws.send(JSON.stringify({
         type: 'run',
@@ -219,6 +228,7 @@ const TerminalPane = forwardRef(function TerminalPane(
     };
 
     ws.onmessage = (event) => {
+      if (wsRef.current !== ws) return;
       let msg;
       try { msg = JSON.parse(event.data); } catch { return; }
 
@@ -290,8 +300,9 @@ const TerminalPane = forwardRef(function TerminalPane(
           runningRef.current = false;
           capturingRef.current = false;
           hadCompileErrorRef.current = true;  // suppress done footer
+          finishedRef.current = true;
           onStatusChange?.('idle');
-          onDone?.({ success: false, compileError: true });
+          onDone?.({ success: false, compileError: true, language: lang });
           // ── Bug tracker ──
           const compileDetails = classifyErrorDetails(msg.data, lang);
           dispatchBugEvent({
@@ -351,8 +362,9 @@ const TerminalPane = forwardRef(function TerminalPane(
           }
           term.writeln(`\x1b[38;5;240m   Elapsed: ${timeMs} ms\x1b[0m`);
 
+          finishedRef.current = true;
           onStatusChange?.('idle');
-          onDone?.({ success: exitCode === 0 && !killed, exitCode, timeMs, killed });
+          onDone?.({ success: exitCode === 0 && !killed, exitCode, timeMs, killed, language: lang });
 
           // ── Bug tracker ──
           // IMPORTANT: Check success FIRST — a slow interactive program that finishes
@@ -427,8 +439,9 @@ const TerminalPane = forwardRef(function TerminalPane(
           localEchoRef.current = '';
           runningRef.current = false;
           capturingRef.current = false;
+          finishedRef.current = true;
           onStatusChange?.('idle');
-          onDone?.({ success: false, error: msg.data });
+          onDone?.({ success: false, error: msg.data, language: lang });
           break;
 
         default:
@@ -437,24 +450,41 @@ const TerminalPane = forwardRef(function TerminalPane(
     };
 
     ws.onerror = () => {
+      if (wsRef.current !== ws) return;
       term.writeln('');
       term.writeln('\x1b[1;31m✗  WebSocket connection failed.\x1b[0m');
-      term.writeln('\x1b[38;5;240m   Make sure the server is running on port 3001.\x1b[0m');
+      term.writeln('\x1b[38;5;240m   Please wait a moment and try running again.\x1b[0m');
       runningRef.current = false;
       capturingRef.current = false;
+      finishedRef.current = true;
       onStatusChange?.('idle');
     };
 
     ws.onclose = () => {
-      if (runningRef.current) {
+      if (wsRef.current !== ws) return;
+      wsRef.current = null;
+      if (!finishedRef.current) {
         term.writeln('');
         term.writeln('\x1b[38;5;240m[Connection closed]\x1b[0m');
         runningRef.current = false;
         capturingRef.current = false;
+        finishedRef.current = true;
         onStatusChange?.('idle');
       }
     };
-  }, [onStatusChange, onDone]);
+  }, [onStatusChange, onDone, selectedLanguage, activeFileName]);
+
+  // ── Show pre-connect error (e.g. rate limit / auth ticket failure) ─────────
+  const showError = useCallback((message) => {
+    const term = termRef.current;
+    if (!term) return;
+    term.writeln('');
+    term.writeln(`\x1b[1;31m✗  ${message}\x1b[0m`);
+    finishedRef.current = true;
+    runningRef.current = false;
+    capturingRef.current = false;
+    onStatusChange?.('idle');
+  }, [onStatusChange]);
 
   // ── Kill running process ─────────────────────────────────────────────────
   const kill = useCallback(() => {
@@ -470,6 +500,7 @@ const TerminalPane = forwardRef(function TerminalPane(
     localEchoRef.current = '';
     runningRef.current = false;
     capturingRef.current = false;
+    finishedRef.current = true;
     onStatusChange?.('idle');
   }, [onStatusChange]);
 
@@ -487,10 +518,11 @@ const TerminalPane = forwardRef(function TerminalPane(
   // ── Expose API to parent ─────────────────────────────────────────────────
   useImperativeHandle(ref, () => ({
     connect,
+    showError,
     kill,
     clear,
     focus: () => termRef.current?.focus(),
-  }), [connect, kill, clear]);
+  }), [connect, showError, kill, clear]);
 
   // ── Mobile stdin bar state ───────────────────────────────────────────────
   const [mobileInput, setMobileInput] = useState('');

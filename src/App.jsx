@@ -67,18 +67,28 @@ async function buildWsUrl() {
     });
     if (resp.ok) {
       const { ticket } = await resp.json();
-      return `${base}?ticket=${encodeURIComponent(ticket)}`;
+      return { url: `${base}?ticket=${encodeURIComponent(ticket)}`, error: null };
     }
+    if (resp.status === 429) {
+      return { url: null, error: 'Too many requests — please wait a moment before running again.' };
+    }
+    if (resp.status === 401) {
+      if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+        return { url: `${base}?ticket=dev-local`, error: null };
+      }
+      return { url: null, error: 'Session expired. Please sign in again.' };
+    }
+    return { url: null, error: `Could not start execution session (HTTP ${resp.status}).` };
   } catch (err) {
     console.warn('[buildWsUrl] Could not get WS ticket:', err.message);
   }
 
   // Local development fallback
   if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-    return `${base}?ticket=dev-local`;
+    return { url: `${base}?ticket=dev-local`, error: null };
   }
 
-  return `${base}?ticket=invalid`;
+  return { url: null, error: 'Cannot reach execution server. Please check your connection and try again.' };
 }
 
 // Minimum confidence (0-100) required before we show the popup
@@ -326,6 +336,8 @@ export default function App() {
 
   // Ref to the TerminalPane's imperative API
   const terminalRef = useRef(null);
+  // Synchronous lock preventing spam clicks / Ctrl+Enter bursts while buildWsUrl() is in flight
+  const runInFlightRef = useRef(false);
 
   // ── Language detector state ──────────────────────────────────────────────
   const [langDetect, setLangDetect] = useState(null);
@@ -498,20 +510,35 @@ export default function App() {
   }, [code, langDetect, selectedLanguage, setCode]);
 
   // ── Run — connect WebSocket and send code for interactive execution ─────
+  const startExecution = useCallback(async (runCode, lang) => {
+    if (runInFlightRef.current) return;
+    runInFlightRef.current = true;
+    setRunStatus('compiling');
+    setActiveTab('terminal');
+    setMobilePanelTab('console');
+
+    const { url, error } = await buildWsUrl();
+    if (!runInFlightRef.current) return; // e.g. user clicked Kill while ticket was fetching
+    if (error || !url) {
+      runInFlightRef.current = false;
+      setRunStatus('idle');
+      terminalRef.current?.showError(error || 'Unable to connect to execution server.');
+      return;
+    }
+    terminalRef.current?.connect(url, runCode, lang);
+  }, []);
+
   const handleRun = useCallback(() => {
     if (!code.trim()) {
       terminalRef.current?.clear();
       return;
     }
-    if (runStatus === 'compiling' || runStatus === 'running') return;
+    if (runInFlightRef.current || runStatus === 'compiling' || runStatus === 'running') return;
 
     // ── Detect language immediately on Run (no debounce) ──────────────────
     // Skip if user already dismissed for this exact code
     if (dismissedCodeRef.current === code) {
-      setActiveTab('terminal');
-      setMobilePanelTab('console');
-      buildWsUrl().then(wsUrl => terminalRef.current?.connect(wsUrl, code, selectedLanguage));
-      analyticsStore.recordRun(selectedLanguage);
+      startExecution(code, selectedLanguage);
       return;
     }
 
@@ -527,20 +554,12 @@ export default function App() {
       return;
     }
 
-    // Switch to terminal tab
-    setActiveTab('terminal');
-    // On mobile, also switch the visible panel to console
-    setMobilePanelTab('console');
-
-    // Build WS URL with JWT token, then connect
-    buildWsUrl().then(wsUrl => {
-      terminalRef.current?.connect(wsUrl, code, selectedLanguage);
-    });
-    analyticsStore.recordRun(selectedLanguage);
-  }, [code, runStatus, selectedLanguage]);
+    startExecution(code, selectedLanguage);
+  }, [code, runStatus, selectedLanguage, startExecution]);
 
   // ── Kill running program ──────────────────────────────────────────────────
   const handleKill = useCallback(() => {
+    runInFlightRef.current = false;
     terminalRef.current?.kill();
     setRunStatus('idle');
   }, []);
@@ -561,12 +580,20 @@ export default function App() {
 
   // ── Status callbacks from TerminalPane ───────────────────────────────────
   const handleStatusChange = useCallback((status) => {
+    if (status === 'idle') {
+      runInFlightRef.current = false;
+    }
     setRunStatus(status);
   }, []);
 
-  const handleDone = useCallback((_result) => {
+  const handleDone = useCallback((result) => {
+    runInFlightRef.current = false;
     setRunStatus('idle');
-  }, []);
+    // Record completed run only (matches History, Bug Tracker, and server recordWsRun — never click spam)
+    if (!result?.error) {
+      analyticsStore.recordRun(result?.language || selectedLanguage);
+    }
+  }, [selectedLanguage]);
 
   const isRunning = runStatus === 'compiling' || runStatus === 'running';
 
