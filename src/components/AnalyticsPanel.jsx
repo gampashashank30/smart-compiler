@@ -884,13 +884,22 @@ export default function AnalyticsPanel({ onClose, selectedLanguage = 'c' }) {
   const [closing, setClosing] = useState(false);
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
+  const [clearSuccessMsg, setClearSuccessMsg] = useState(null);
+  const clearSuccessTimerRef = useRef(null);
 
   useEffect(() => {
     setSessions(bugTrackerStore.getSessions(selectedLanguage));
     setStats(bugTrackerStore.getStats(selectedLanguage));
     setCloudStats(analyticsStore.getStats(selectedLanguage));
     setConfirmingClear(false);
+    setClearSuccessMsg(null);
   }, [selectedLanguage]);
+
+  useEffect(() => {
+    return () => {
+      if (clearSuccessTimerRef.current) clearTimeout(clearSuccessTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     analyticsStore.refreshQuota();
@@ -919,6 +928,8 @@ export default function AnalyticsPanel({ onClose, selectedLanguage = 'c' }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [handleClose]);
 
+  const langLabel = LANGUAGE_META[selectedLanguage]?.label || selectedLanguage.toUpperCase();
+
   const handleConfirmClear = useCallback(async () => {
     if (isClearing) return;
     setIsClearing(true);
@@ -928,17 +939,19 @@ export default function AnalyticsPanel({ onClose, selectedLanguage = 'c' }) {
         analyticsStore.resetCloudStats(selectedLanguage),
       ]);
       setConfirmingClear(false);
+      setClearSuccessMsg(`${langLabel} analytics, time spent, and streak have been reset.`);
+      if (clearSuccessTimerRef.current) clearTimeout(clearSuccessTimerRef.current);
+      clearSuccessTimerRef.current = setTimeout(() => setClearSuccessMsg(null), 5000);
     } finally {
       setIsClearing(false);
     }
-  }, [isClearing, selectedLanguage]);
+  }, [isClearing, selectedLanguage, langLabel]);
 
   const hasData = stats.totalRuns > 0;
   const hasClearableData = hasData
     || (cloudStats.total_runs ?? 0) > 0
     || (cloudStats.time_spent ?? 0) > 0
     || (cloudStats.current_streak ?? 0) > 0;
-  const langLabel = LANGUAGE_META[selectedLanguage]?.label || selectedLanguage.toUpperCase();
 
   return (
     <>
@@ -1028,6 +1041,21 @@ export default function AnalyticsPanel({ onClose, selectedLanguage = 'c' }) {
                 {isClearing ? 'Clearing…' : 'Yes, Reset'}
               </button>
             </div>
+          </div>
+        )}
+
+        {/* ── Clear Success Banner ────────────────────────────────── */}
+        {clearSuccessMsg && (
+          <div className={styles.successBar} role="status" id="analytics-clear-success">
+            <span>✓ {clearSuccessMsg}</span>
+            <button
+              type="button"
+              className={styles.successDismissBtn}
+              onClick={() => setClearSuccessMsg(null)}
+              aria-label="Dismiss message"
+            >
+              ×
+            </button>
           </div>
         )}
 

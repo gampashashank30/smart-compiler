@@ -316,13 +316,27 @@ export default function BugTrackerPanel({ onClose, selectedLanguage = 'c' }) {
   const [selectedType, setSelectedType] = useState(null);
   // Shared hover state — syncs donut segments ↔ mistake cards
   const [hoveredType, setHoveredType]   = useState(null);
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const [isResetting, setIsResetting]         = useState(false);
+  const [resetSuccessMsg, setResetSuccessMsg] = useState(null);
+  const successTimerRef = useRef(null);
+
+  const langLabel = LANGUAGE_META[selectedLanguage]?.label || selectedLanguage.toUpperCase();
 
   // Sync stats whenever selectedLanguage changes
   useEffect(() => {
     setStats(bugTrackerStore.getStats(selectedLanguage));
     setSelectedType(null);
     setTleDismissed(false);
+    setConfirmingReset(false);
+    setResetSuccessMsg(null);
   }, [selectedLanguage]);
+
+  useEffect(() => {
+    return () => {
+      if (successTimerRef.current) clearTimeout(successTimerRef.current);
+    };
+  }, []);
 
   // Subscribe to store updates
   useEffect(() => {
@@ -338,11 +352,21 @@ export default function BugTrackerPanel({ onClose, selectedLanguage = 'c' }) {
     setTimeout(onClose, 270);
   }, [onClose]);
 
-  const handleReset = useCallback(() => {
-    bugTrackerStore.reset(selectedLanguage);
-    setTleDismissed(false);
-    setSelectedType(null);
-  }, [selectedLanguage]);
+  const handleConfirmReset = useCallback(async () => {
+    if (isResetting) return;
+    setIsResetting(true);
+    try {
+      await bugTrackerStore.reset(selectedLanguage);
+      setTleDismissed(false);
+      setSelectedType(null);
+      setConfirmingReset(false);
+      setResetSuccessMsg(`${langLabel} analytics have been reset.`);
+      if (successTimerRef.current) clearTimeout(successTimerRef.current);
+      successTimerRef.current = setTimeout(() => setResetSuccessMsg(null), 5000);
+    } finally {
+      setIsResetting(false);
+    }
+  }, [isResetting, selectedLanguage, langLabel]);
 
   // Close on backdrop click
   const handleBackdrop = useCallback(() => handleClose(), [handleClose]);
@@ -425,7 +449,13 @@ export default function BugTrackerPanel({ onClose, selectedLanguage = 'c' }) {
                 {totalRuns >= MAX_SESSIONS ? '⚠ ' : ''}{totalRuns} / {MAX_SESSIONS}
               </span>
             )}
-            <button className={styles.resetBtn} onClick={handleReset} id="bug-tracker-reset">
+            <button
+              className={styles.resetBtn}
+              onClick={() => setConfirmingReset(v => !v)}
+              id="bug-tracker-reset"
+              disabled={!hasData || isResetting}
+              title={hasData ? `Reset ${langLabel} bug tracker analytics` : 'No analytics to reset'}
+            >
               Reset Analytics
             </button>
             <button className={styles.closeBtn} onClick={handleClose} aria-label="Close panel" id="bug-tracker-close">
@@ -433,6 +463,49 @@ export default function BugTrackerPanel({ onClose, selectedLanguage = 'c' }) {
             </button>
           </div>
         </div>
+
+        {/* ── Reset Confirmation Bar ────────────────────── */}
+        {confirmingReset && (
+          <div className={styles.confirmBar} role="alertdialog" aria-label="Confirm reset analytics">
+            <span className={styles.confirmText}>
+              Reset <strong>{langLabel}</strong> bug tracker analytics? This clears your {langLabel} error and run history.
+            </span>
+            <div className={styles.confirmActions}>
+              <button
+                type="button"
+                className={styles.confirmCancelBtn}
+                onClick={() => setConfirmingReset(false)}
+                disabled={isResetting}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={styles.confirmDangerBtn}
+                onClick={handleConfirmReset}
+                disabled={isResetting}
+                id="bug-tracker-confirm-reset"
+              >
+                {isResetting ? 'Resetting…' : 'Yes, Reset'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ── Reset Success Banner ──────────────────────── */}
+        {resetSuccessMsg && (
+          <div className={styles.successBar} role="status" id="bug-tracker-reset-success">
+            <span>✓ {resetSuccessMsg}</span>
+            <button
+              type="button"
+              className={styles.successDismissBtn}
+              onClick={() => setResetSuccessMsg(null)}
+              aria-label="Dismiss message"
+            >
+              ×
+            </button>
+          </div>
+        )}
 
         {/* ── Scrollable body ───────────────────────────── */}
         <div className={styles.panelBody}>

@@ -270,11 +270,15 @@ async function runE2ETests() {
     const resetBtn = page.locator('#bug-tracker-reset');
     logTest('Reset button exists in Bug Tracker', await resetBtn.count() > 0);
     await resetBtn.click();
+    const confirmResetBtn = page.locator('#bug-tracker-confirm-reset');
+    await confirmResetBtn.waitFor({ state: 'visible', timeout: 3000 });
+    await confirmResetBtn.click();
     await page.waitForTimeout(400);
 
-    // Check that Python is now empty
+    // Check that Python is now empty and reset success message is shown
     const pyEmptyState = bugPanel.locator('[class*="emptyState"]');
-    logTest('Python Bug Tracker reset successfully clears Python data', await pyEmptyState.count() > 0);
+    const pyResetSuccess = page.locator('#bug-tracker-reset-success');
+    logTest('Python Bug Tracker reset successfully clears Python data', await pyEmptyState.count() > 0 && await pyResetSuccess.count() > 0);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '09-python-reset-empty.png') });
     await page.locator('#bug-tracker-close').click();
     await bugPanel.waitFor({ state: 'detached', timeout: 5000 });
