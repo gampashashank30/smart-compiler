@@ -747,40 +747,49 @@ export const TIPS = new Proxy(LANGUAGE_TIPS.c, {
   },
 });
 
-// ─── Storage adapters per language ───────────────────────────────────────────
+// ─── Storage adapters per user + language ─────────────────────────────────────
 const STORAGE_KEY_PREFIX = 'sc_bug_tracker_';
 const LEGACY_STORAGE_KEY = 'sc_bug_tracker_v1';
+const SUPPORTED_LANGS = ['c', 'python', 'java'];
 
 export const MAX_SESSIONS = 50;
 
-function _getStorageKey(lang = 'c') {
-  return `${STORAGE_KEY_PREFIX}${lang || 'c'}`;
+function _getStorageKey(lang = 'c', userId = null) {
+  if (!userId) return null;
+  return `${STORAGE_KEY_PREFIX}${userId}_${lang || 'c'}`;
 }
 
-function _hydrate(lang = 'c') {
+function _clearLegacyStorage(userId = null) {
   try {
-    const key = _getStorageKey(lang);
-    let raw = localStorage.getItem(key);
-    if (!raw && lang === 'c') {
-      const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
-      if (legacy) {
-        try {
-          const parsed = JSON.parse(legacy);
-          _persist(parsed, 'c');
-          return parsed;
-        } catch { }
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    for (const l of SUPPORTED_LANGS) {
+      localStorage.removeItem(`${STORAGE_KEY_PREFIX}${l}`);
+      if (userId) {
+        localStorage.removeItem(`${STORAGE_KEY_PREFIX}${userId}_${l}`);
       }
     }
-    return raw ? JSON.parse(raw) : [];
+  } catch { /* ignore */ }
+}
+
+function _hydrate(lang = 'c', userId = null) {
+  if (!userId) return [];
+  try {
+    const key = _getStorageKey(lang, userId);
+    const raw = key ? localStorage.getItem(key) : null;
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
-function _persist(sessions, lang = 'c') {
+function _persist(sessions, lang = 'c', userId = null) {
+  if (!userId) return;
   try {
-    const key = _getStorageKey(lang);
-    localStorage.setItem(key, JSON.stringify(sessions));
+    const key = _getStorageKey(lang, userId);
+    if (key) {
+      localStorage.setItem(key, JSON.stringify(sessions));
+    }
   } catch {
     // localStorage full - silently ignore
   }
@@ -1056,9 +1065,9 @@ export function getEventSeverity(event) {
 export const bugTrackerStore = {
   activeLanguage: 'c',
   sessionsByLang: {
-    c: _hydrate('c'),
-    python: _hydrate('python'),
-    java: _hydrate('java'),
+    c: [],
+    python: [],
+    java: [],
   },
   listeners: [],
   userId: null,
@@ -1074,7 +1083,7 @@ export const bugTrackerStore = {
     if (!lang || this.activeLanguage === lang) return;
     this.activeLanguage = lang;
     if (!this.sessionsByLang[lang]) {
-      this.sessionsByLang[lang] = _hydrate(lang);
+      this.sessionsByLang[lang] = _hydrate(lang, this.userId);
     }
     this._notify();
   },
@@ -1089,27 +1098,28 @@ export const bugTrackerStore = {
   },
 
   async init(user) {
-    if (!user) {
+    if (!user?.id) {
       this.userId = null;
-      this.sessionsByLang = {
-        c: _hydrate('c'),
-        python: _hydrate('python'),
-        java: _hydrate('java'),
-      };
+      this.sessionsByLang = { c: [], python: [], java: [] };
       this._notify();
       return;
     }
-    this.userId = user.id;
+
+    const initUserId = user.id;
+    this.userId = initUserId;
+    // Drop any legacy non-user-scoped keys and clear prior in-memory sessions immediately
+    _clearLegacyStorage();
+    this.sessionsByLang = { c: [], python: [], java: [] };
+    this._notify();
 
     if (supabase && !supabase.isDummy) {
       try {
-        const supportedLangs = ['c', 'python', 'java'];
         const results = await Promise.all(
-          supportedLangs.map(async (l) => {
+          SUPPORTED_LANGS.map(async (l) => {
             const { data, error } = await supabase
               .from('bug_events')
               .select('*')
-              .eq('user_id', this.userId)
+              .eq('user_id', initUserId)
               .eq('language', l)
               .order('timestamp', { ascending: false })
               .limit(MAX_SESSIONS);
@@ -1117,13 +1127,15 @@ export const bugTrackerStore = {
           })
         );
 
-        let anyLoaded = false;
+        if (this.userId !== initUserId) return;
+
+        let anySucceeded = false;
         for (const res of results) {
-          if (!res.error && res.data && res.data.length > 0) {
-            anyLoaded = true;
-            // order was descending so we got latest 50; reverse to get chronological
-            const rows = res.data.reverse();
-            this.sessionsByLang[res.lang] = rows.map(d => {
+          if (!res.error) {
+            anySucceeded = true;
+            // order was descending so we got latest 50; reverse to get chronological.
+            // A 0-row result for a fresh account legitimately yields [] (never another user's cache).
+            const rows = (res.data || []).slice().reverse().map(d => {
               const entry = {
                 id: Number(d.event_id),
                 type: d.type,
@@ -1139,26 +1151,30 @@ export const bugTrackerStore = {
               entry.severity = d.severity || getEventSeverity(entry);
               return entry;
             });
-            _persist(this.sessionsByLang[res.lang], res.lang);
-          } else if (res.error) {
+            this.sessionsByLang[res.lang] = rows;
+            _persist(rows, res.lang, initUserId);
+          } else {
             console.error(`[BugTracker] DB error loading sessions for ${res.lang}:`, res.error.message);
+            this.sessionsByLang[res.lang] = _hydrate(res.lang, initUserId);
           }
         }
-        if (anyLoaded) {
+
+        if (anySucceeded) {
           try {
             const { data: userStats } = await supabase
               .from('user_stats')
               .select('error_counts, error_breakdown')
-              .eq('id', this.userId)
-              .single();
+              .eq('id', initUserId)
+              .maybeSingle();
+            if (this.userId !== initUserId) return;
             if (analyticsStore && typeof analyticsStore.syncLocalErrors === 'function') {
-              for (const l of supportedLangs) {
+              for (const l of SUPPORTED_LANGS) {
                 const langErrCount = (this.sessionsByLang[l] || []).filter(s => s.subtype !== 'Successful Run').length;
                 analyticsStore.syncLocalErrors(
                   langErrCount,
                   userStats?.error_breakdown || {},
                   l,
-                  userStats?.error_counts ?? null
+                  userStats?.error_counts ?? 0
                 );
               }
             }
@@ -1171,12 +1187,22 @@ export const bugTrackerStore = {
       }
     }
 
-    // Fallback to localStorage if not logged in or DB call failed
+    if (this.userId !== initUserId) return;
+
+    // Fallback to this user's own localStorage cache (never shared across accounts)
     this.sessionsByLang = {
-      c: _hydrate('c'),
-      python: _hydrate('python'),
-      java: _hydrate('java'),
+      c: _hydrate('c', initUserId),
+      python: _hydrate('python', initUserId),
+      java: _hydrate('java', initUserId),
     };
+    this._notify();
+  },
+
+  clearSessionData(userId = null) {
+    const uid = userId || this.userId;
+    _clearLegacyStorage(uid);
+    this.userId = null;
+    this.sessionsByLang = { c: [], python: [], java: [] };
     this._notify();
   },
 
@@ -1206,7 +1232,7 @@ export const bugTrackerStore = {
 
     if (!this.sessionsByLang[lang]) this.sessionsByLang[lang] = [];
     this.sessionsByLang[lang] = [...this.sessionsByLang[lang], entry].slice(-MAX_SESSIONS);
-    _persist(this.sessionsByLang[lang], lang);
+    _persist(this.sessionsByLang[lang], lang, this.userId);
     this._notify();
 
     // Sync local analyticsStore for immediate UI feedback (pass explicit language)
@@ -1252,7 +1278,7 @@ export const bugTrackerStore = {
   async reset(language = null) {
     const lang = language || this.activeLanguage;
     this.sessionsByLang[lang] = [];
-    _persist([], lang);
+    _persist([], lang, this.userId);
     this._notify();
 
     // Compute remaining breakdown across other languages so resetting one language

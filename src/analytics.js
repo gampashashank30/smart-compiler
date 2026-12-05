@@ -1,41 +1,54 @@
 import { supabase } from './supabaseClient.js';
 
-function loadLangNum(prefix, lang, fallback = 0) {
+const SUPPORTED_LANGS = ['c', 'python', 'java'];
+
+function loadLangNum(prefix, lang, userId = null, fallback = 0) {
+  if (!userId) return fallback;
   try {
-    const val = localStorage.getItem(`sc_analytics_${prefix}_${lang}`);
+    const val = localStorage.getItem(`sc_analytics_${userId}_${prefix}_${lang}`);
     return val !== null ? parseInt(val, 10) : fallback;
   } catch { return fallback; }
 }
 
-function saveLangNum(prefix, lang, val) {
+function saveLangNum(prefix, lang, val, userId = null) {
+  if (!userId) return;
   try {
-    localStorage.setItem(`sc_analytics_${prefix}_${lang}`, String(val));
-  } catch {}
+    localStorage.setItem(`sc_analytics_${userId}_${prefix}_${lang}`, String(val));
+  } catch { /* ignore */ }
+}
+
+function clearLegacyAnalyticsStorage(userId = null) {
+  try {
+    for (const l of SUPPORTED_LANGS) {
+      localStorage.removeItem(`sc_analytics_runs_${l}`);
+      localStorage.removeItem(`sc_analytics_errors_${l}`);
+      if (userId) {
+        localStorage.removeItem(`sc_analytics_${userId}_runs_${l}`);
+        localStorage.removeItem(`sc_analytics_${userId}_errors_${l}`);
+      }
+    }
+  } catch { /* ignore */ }
+}
+
+function createDefaultLocalStats(email = '') {
+  return {
+    total_runs: 0,
+    ai_tokens_used: 0,
+    time_spent: 0,
+    error_counts: 0,
+    error_breakdown: {},
+    email,
+    token_limit: 15000,
+    current_streak: 0,
+    last_activity_date: null,
+    runs_by_lang:   { c: 0, python: 0, java: 0 },
+    errors_by_lang: { c: 0, python: 0, java: 0 },
+  };
 }
 
 let activeLang = 'c';
 let currentUserId = null;
-let localStats = {
-  total_runs: 0,
-  ai_tokens_used: 0,
-  time_spent: 0,
-  error_counts: 0,
-  error_breakdown: {},
-  email: '',
-  token_limit: 15000,
-  current_streak: 0,
-  last_activity_date: null,
-  runs_by_lang: {
-    c:      loadLangNum('runs', 'c', 0),
-    python: loadLangNum('runs', 'python', 0),
-    java:   loadLangNum('runs', 'java', 0),
-  },
-  errors_by_lang: {
-    c:      loadLangNum('errors', 'c', 0),
-    python: loadLangNum('errors', 'python', 0),
-    java:   loadLangNum('errors', 'java', 0),
-  },
-};
+let localStats = createDefaultLocalStats();
 
 let listeners = [];
 let timeBuffer = 0; // Accumulate time locally before saving
@@ -65,49 +78,46 @@ export function getEffectiveStreak(currentStreak, lastActivityDate) {
 export const analyticsStore = {
   // Initialize and load user data from Supabase
   async init(user) {
-    if (!user) {
+    if (!user?.id) {
       currentUserId = null;
-      localStats = {
-        total_runs: 0,
-        ai_tokens_used: 0,
-        time_spent: 0,
-        error_counts: 0,
-        error_breakdown: {},
-        email: '',
-        token_limit: 15000,
-        current_streak: 0,
-        last_activity_date: null,
-        runs_by_lang: {
-          c:      loadLangNum('runs', 'c', 0),
-          python: loadLangNum('runs', 'python', 0),
-          java:   loadLangNum('runs', 'java', 0),
-        },
-        errors_by_lang: {
-          c:      loadLangNum('errors', 'c', 0),
-          python: loadLangNum('errors', 'python', 0),
-          java:   loadLangNum('errors', 'java', 0),
-        },
+      timeBuffer = 0;
+      localStats = createDefaultLocalStats();
+      this.notify();
+      return;
+    }
+
+    const initUserId = user.id;
+    currentUserId = initUserId;
+    timeBuffer = 0;
+    clearLegacyAnalyticsStorage();
+    localStats = createDefaultLocalStats(user.email || '');
+
+    if (!supabase || typeof supabase.from !== 'function') {
+      localStats.runs_by_lang = {
+        c:      loadLangNum('runs', 'c', initUserId, 0),
+        python: loadLangNum('runs', 'python', initUserId, 0),
+        java:   loadLangNum('runs', 'java', initUserId, 0),
+      };
+      localStats.errors_by_lang = {
+        c:      loadLangNum('errors', 'c', initUserId, 0),
+        python: loadLangNum('errors', 'python', initUserId, 0),
+        java:   loadLangNum('errors', 'java', initUserId, 0),
       };
       this.notify();
       return;
     }
-    
-    currentUserId = user.id;
-    localStats.email = user.email;
 
-    if (!supabase || typeof supabase.from !== 'function') {
-      this.notify();
-      return;
-    }
+    this.notify();
 
     try {
       // Check if user has an analytics row and join the user_stats table
       let { data, error } = await supabase
         .from('user_analytics')
         .select('*, user_stats(*)')
-        .eq('id', currentUserId)
+        .eq('id', initUserId)
         .maybeSingle();
 
+      if (currentUserId !== initUserId) return;
       if (error) throw error;
 
       let statsData = null;
@@ -120,7 +130,7 @@ export const analyticsStore = {
         const googleId = googleIdentity?.identity_data?.sub ?? null;
 
         const newAnalyticsRow = {
-          id: currentUserId,
+          id: initUserId,
           email: user.email,
           provider: providerName,
           google_id: googleId,
@@ -133,11 +143,12 @@ export const analyticsStore = {
           .select()
           .single();
 
+        if (currentUserId !== initUserId) return;
         if (insertAnalyticsError) throw insertAnalyticsError;
         data = insertedAnalytics;
 
         const newStatsRow = {
-          id: currentUserId,
+          id: initUserId,
           total_runs: 0,
           ai_tokens_used: 0,
           time_spent: 0,
@@ -152,6 +163,7 @@ export const analyticsStore = {
           .select()
           .single();
 
+        if (currentUserId !== initUserId) return;
         if (insertStatsError) throw insertStatsError;
         statsData = insertedStats;
       } else {
@@ -159,7 +171,7 @@ export const analyticsStore = {
         const rawStats = Array.isArray(data.user_stats) ? data.user_stats[0] : data.user_stats;
         if (!rawStats) {
           const newStatsRow = {
-            id: currentUserId,
+            id: initUserId,
             total_runs: 0,
             ai_tokens_used: 0,
             time_spent: 0,
@@ -174,6 +186,7 @@ export const analyticsStore = {
             .select()
             .single();
 
+          if (currentUserId !== initUserId) return;
           if (insertStatsError) throw insertStatsError;
           statsData = insertedStats;
         } else {
@@ -181,34 +194,51 @@ export const analyticsStore = {
         }
       }
 
-      // Sync local state with database records
+      if (currentUserId !== initUserId) return;
+
+      const totalRuns = statsData.total_runs ?? 0;
+      const errorCounts = statsData.error_counts ?? 0;
+
+      // Sync local state with database records (never leak another user's cached numbers)
       localStats = {
-        total_runs: statsData.total_runs ?? 0,
+        total_runs: totalRuns,
         ai_tokens_used: statsData.ai_tokens_used ?? 0,
         time_spent: statsData.time_spent ?? 0,
-        error_counts: statsData.error_counts ?? 0,
+        error_counts: errorCounts,
         error_breakdown: statsData.error_breakdown ?? {},
         email: data.email ?? user.email,
         token_limit: statsData.token_limit ?? 15000,
         current_streak: statsData.current_streak ?? 0,
         last_activity_date: data.last_activity_date ?? null,
-        // Per-language stats: prefer DB values, fall back to localStorage
-        runs_by_lang: statsData.runs_by_lang ?? {
-          c:      loadLangNum('runs', 'c', 0),
-          python: loadLangNum('runs', 'python', 0),
-          java:   loadLangNum('runs', 'java', 0),
-        },
-        errors_by_lang: statsData.errors_by_lang ?? {
-          c:      loadLangNum('errors', 'c', 0),
-          python: loadLangNum('errors', 'python', 0),
-          java:   loadLangNum('errors', 'java', 0),
-        },
+        runs_by_lang: statsData.runs_by_lang ?? (totalRuns === 0
+          ? { c: 0, python: 0, java: 0 }
+          : {
+              c:      loadLangNum('runs', 'c', initUserId, 0),
+              python: loadLangNum('runs', 'python', initUserId, 0),
+              java:   loadLangNum('runs', 'java', initUserId, 0),
+            }),
+        errors_by_lang: statsData.errors_by_lang ?? (errorCounts === 0
+          ? { c: 0, python: 0, java: 0 }
+          : {
+              c:      loadLangNum('errors', 'c', initUserId, 0),
+              python: loadLangNum('errors', 'python', initUserId, 0),
+              java:   loadLangNum('errors', 'java', initUserId, 0),
+            }),
       };
       
       this.notify();
     } catch (err) {
       console.error('[Analytics] Failed to initialize:', err.message);
     }
+  },
+
+  clearSessionData(userId = null) {
+    const uid = userId || currentUserId;
+    clearLegacyAnalyticsStorage(uid);
+    currentUserId = null;
+    timeBuffer = 0;
+    localStats = createDefaultLocalStats();
+    this.notify();
   },
 
   _localDateStr(date = new Date()) {
@@ -313,7 +343,7 @@ export const analyticsStore = {
   async recordRun(language = null) {
     const lang = language || activeLang || 'c';
     localStats.runs_by_lang[lang] = (localStats.runs_by_lang[lang] || 0) + 1;
-    saveLangNum('runs', lang, localStats.runs_by_lang[lang]);
+    saveLangNum('runs', lang, localStats.runs_by_lang[lang], currentUserId);
     localStats.total_runs = Math.max(
       localStats.total_runs || 0,
       Object.values(localStats.runs_by_lang).reduce((sum, v) => sum + (v || 0), 0)
@@ -334,7 +364,7 @@ export const analyticsStore = {
   async recordErrors(count, language = null) {
     const lang = language || activeLang || 'c';
     localStats.errors_by_lang[lang] = count;
-    saveLangNum('errors', lang, count);
+    saveLangNum('errors', lang, count, currentUserId);
     const globalCount = Object.values(localStats.errors_by_lang).reduce((sum, v) => sum + (v || 0), 0);
     localStats.error_counts = globalCount;
     this.notify();
@@ -355,7 +385,7 @@ export const analyticsStore = {
   syncLocalErrors(count, breakdown, language = null, globalCountOverride = null) {
     const lang = language || activeLang || 'c';
     localStats.errors_by_lang[lang] = count;
-    saveLangNum('errors', lang, count);
+    saveLangNum('errors', lang, count, currentUserId);
     const localSum = Object.values(localStats.errors_by_lang).reduce((sum, v) => sum + (v || 0), 0);
     localStats.error_counts = globalCountOverride !== null ? globalCountOverride : localSum;
     if (breakdown !== undefined && breakdown !== null) {

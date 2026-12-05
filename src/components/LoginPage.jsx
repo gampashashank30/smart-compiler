@@ -1,19 +1,96 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../useAuth.js';
 import { supabase } from '../supabaseClient.js';
+import workspaceBg from './Modern Purple Coding Workspace.png';
 import styles from './LoginPage.module.css';
+
+function AlertIcon({ variant }) {
+  if (variant === 'success') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+        <polyline points="22 4 12 14.01 9 11.01" />
+      </svg>
+    );
+  }
+  if (variant === 'info') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="10" />
+        <line x1="12" y1="16" x2="12" y2="12" />
+        <line x1="12" y1="8" x2="12.01" y2="8" />
+      </svg>
+    );
+  }
+  if (variant === 'warning') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <polyline points="16 11 18 13 22 9" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <line x1="12" y1="8" x2="12" y2="12" />
+      <line x1="12" y1="16" x2="12.01" y2="16" />
+    </svg>
+  );
+}
+
+function formatAuthError(err, email) {
+  const msg = err?.message || '';
+  if (err?.code === 'user_already_exists' || /already\s*registered|already\s*exists/i.test(msg)) {
+    return {
+      variant: 'warning',
+      title: 'Account already exists',
+      description: email?.trim()
+        ? `An account for ${email.trim()} is already registered. Sign in to continue.`
+        : 'This email is already registered. Sign in to continue.',
+      action: 'signin',
+    };
+  }
+  if (/invalid login credentials/i.test(msg)) {
+    return {
+      variant: 'error',
+      title: 'Incorrect email or password',
+      description: 'Check your email and password, then try again.',
+    };
+  }
+  if (/email not confirmed/i.test(msg)) {
+    return {
+      variant: 'warning',
+      title: 'Email not verified',
+      description: 'Open the verification link sent to your inbox before signing in.',
+    };
+  }
+  if (/at least 6 characters/i.test(msg)) {
+    return {
+      variant: 'error',
+      title: 'Password is too short',
+      description: 'Use at least 6 characters for your password.',
+    };
+  }
+  return {
+    variant: 'error',
+    title: 'Authentication failed',
+    description: msg || 'Something went wrong. Please try again.',
+  };
+}
 
 export default function LoginPage() {
   const { user, loading: sessionLoading, signInWithGoogle, signInWithEmail, signUpWithEmail } = useAuth();
   const [isSignUp, setIsSignUp] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  
-  const [error, setError] = useState(null);
-  const [message, setMessage] = useState(null);
+
+  // { variant: 'error' | 'warning' | 'info' | 'success', title: string, description: string, action?: 'signin' }
+  const [alertState, setAlertState] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  const containerRef = useRef(null);
+  const passwordInputRef = useRef(null);
 
   // If user is already authenticated, redirect to the app immediately
   useEffect(() => {
@@ -22,34 +99,26 @@ export default function LoginPage() {
     }
   }, [user]);
 
-  // Track mouse coordinates to update CSS variables for radial lighting effect
-  useEffect(() => {
-    const handleMouseMove = (e) => {
-      if (!containerRef.current) return;
-      const rect = containerRef.current.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-      containerRef.current.style.setProperty('--mouse-x', `${x}px`);
-      containerRef.current.style.setProperty('--mouse-y', `${y}px`);
-    };
-
-    window.addEventListener('mousemove', handleMouseMove);
-    return () => window.removeEventListener('mousemove', handleMouseMove);
-  }, []);
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!email.trim() || !password.trim()) {
-      setError('Please fill in all fields.');
+      setAlertState({
+        variant: 'error',
+        title: 'Missing details',
+        description: 'Please enter both your email address and password.',
+      });
       return;
     }
     if (password.length < 6) {
-      setError('Password must be at least 6 characters long.');
+      setAlertState({
+        variant: 'error',
+        title: 'Password is too short',
+        description: 'Use at least 6 characters for your password.',
+      });
       return;
     }
 
-    setError(null);
-    setMessage(null);
+    setAlertState(null);
     setLoading(true);
 
     try {
@@ -59,9 +128,13 @@ export default function LoginPage() {
         try {
           await signInWithEmail(email, password);
           window.location.href = '/app.html';
-        } catch (signInErr) {
+        } catch {
           // If auto-signin fails (e.g. email confirmation required), notify them
-          setMessage('Registration successful! Please check your email to confirm your account, then sign in.');
+          setAlertState({
+            variant: 'success',
+            title: 'Check your email',
+            description: `We sent a confirmation link to ${email.trim()}. Verify your email, then sign in.`,
+          });
           setIsSignUp(false);
           setPassword('');
         }
@@ -70,19 +143,30 @@ export default function LoginPage() {
         window.location.href = '/app.html';
       }
     } catch (err) {
-      setError(err.message || 'An error occurred during authentication.');
+      setAlertState(formatAuthError(err, email));
     } finally {
       setLoading(false);
     }
   };
 
+  const handleSwitchToSignIn = () => {
+    setIsSignUp(false);
+    setAlertState({
+      variant: 'info',
+      title: 'Sign in to continue',
+      description: email.trim()
+        ? `Enter your password for ${email.trim()}, or continue with Google.`
+        : 'Enter your password or continue with Google.',
+    });
+    setTimeout(() => passwordInputRef.current?.focus(), 0);
+  };
+
   const handleGoogleSignIn = async () => {
-    setError(null);
-    setMessage(null);
+    setAlertState(null);
     try {
       await signInWithGoogle();
     } catch (err) {
-      setError(err.message || 'Failed to authenticate with Google.');
+      setAlertState(formatAuthError(err, email));
     }
   };
 
@@ -103,13 +187,27 @@ export default function LoginPage() {
     );
   }
 
-  return (
-    <div className={styles.pageContainer} ref={containerRef}>
-      {/* Background grids and glowing mesh */}
-      <div className={styles.gridOverlay}></div>
-      <div className={styles.glowOverlay}></div>
+  const alertVariantClass = alertState
+    ? {
+        error: styles.alertError,
+        warning: styles.alertWarning,
+        info: styles.alertInfo,
+        success: styles.alertSuccess,
+      }[alertState.variant]
+    : '';
 
-      <div className={styles.authCard}>
+  return (
+    <div className={styles.pageContainer}>
+      {/* Desktop full-bleed background illustration (illustration sits on the right) */}
+      <div
+        className={styles.bgArtwork}
+        style={{ backgroundImage: `url("${workspaceBg}")` }}
+        aria-hidden="true"
+      />
+      <div className={styles.bgLeftFade} aria-hidden="true" />
+
+      <div className={styles.leftColumn}>
+        <div className={styles.authCard}>
         {/* Logo and Branding */}
         <div className={styles.logoSection}>
           <div className={styles.logoBox}>
@@ -132,22 +230,40 @@ export default function LoginPage() {
           <button 
             type="button"
             className={`${styles.tabBtn} ${!isSignUp ? styles.activeTab : ''}`}
-            onClick={() => { setIsSignUp(false); setError(null); setMessage(null); }}
+            onClick={() => { setIsSignUp(false); setAlertState(null); }}
           >
             Sign In
           </button>
           <button 
             type="button"
             className={`${styles.tabBtn} ${isSignUp ? styles.activeTab : ''}`}
-            onClick={() => { setIsSignUp(true); setError(null); setMessage(null); }}
+            onClick={() => { setIsSignUp(true); setAlertState(null); }}
           >
             Register
           </button>
         </div>
 
-        {/* Success/Error Alerts */}
-        {error && <div className={styles.errorAlert}>{error}</div>}
-        {message && <div className={styles.successAlert}>{message}</div>}
+        {/* Structured Auth Alert */}
+        {alertState && (
+          <div className={`${styles.alertBox} ${alertVariantClass}`} role="alert">
+            <span className={styles.alertIconWrap}>
+              <AlertIcon variant={alertState.variant} />
+            </span>
+            <div className={styles.alertBody}>
+              <div className={styles.alertTitle}>{alertState.title}</div>
+              <p className={styles.alertDesc}>{alertState.description}</p>
+              {alertState.action === 'signin' && (
+                <button
+                  type="button"
+                  className={styles.alertActionBtn}
+                  onClick={handleSwitchToSignIn}
+                >
+                  Sign in instead
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Input Form */}
         <form onSubmit={handleSubmit} className={styles.form}>
@@ -157,7 +273,12 @@ export default function LoginPage() {
               type="email"
               id="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (alertState?.variant === 'error' || alertState?.variant === 'warning') {
+                  setAlertState(null);
+                }
+              }}
               placeholder="you@example.com"
               required
               className={styles.input}
@@ -167,10 +288,16 @@ export default function LoginPage() {
           <div className={styles.inputGroup}>
             <label htmlFor="password" className={styles.label}>Password</label>
             <input
+              ref={passwordInputRef}
               type="password"
               id="password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (alertState?.variant === 'error') {
+                  setAlertState(null);
+                }
+              }}
               placeholder="••••••••"
               required
               className={styles.input}
@@ -232,6 +359,7 @@ export default function LoginPage() {
             </button>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

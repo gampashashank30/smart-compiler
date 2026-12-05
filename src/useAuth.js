@@ -1,9 +1,16 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from './supabaseClient.js';
+import { analyticsStore } from './analytics.js';
+import { bugTrackerStore } from './bugTracker.js';
 
 export function useAuth() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const userIdRef = useRef(null);
+
+  useEffect(() => {
+    userIdRef.current = user?.id ?? null;
+  }, [user]);
 
   useEffect(() => {
     if (!supabase) {
@@ -101,10 +108,18 @@ export function useAuth() {
     if (error) {
       throw error;
     }
+    if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      const existsErr = new Error('User already registered');
+      existsErr.code = 'user_already_exists';
+      throw existsErr;
+    }
     return data;
   }, []);
 
   const signOut = useCallback(async () => {
+    const uid = userIdRef.current;
+    bugTrackerStore.clearSessionData(uid);
+    analyticsStore.clearSessionData(uid);
     if (!supabase) return;
     await supabase.auth.signOut();
   }, []);
