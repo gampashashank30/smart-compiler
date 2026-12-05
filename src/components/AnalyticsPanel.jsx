@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { bugTrackerStore, ERROR_TYPES, getTips, MAX_SESSIONS, getEventSeverity } from '../bugTracker.js';
+import { bugTrackerStore, ERROR_TYPES, MAX_SESSIONS, getEventSeverity } from '../bugTracker.js';
 import { analyticsStore, toLocalDateStr } from '../analytics.js';
 import { LANGUAGE_META } from '../constants.js';
 import styles from './AnalyticsPanel.module.css';
@@ -52,72 +52,6 @@ function checkErrorFreeDay(sessions) {
       return sev === 'success' || sev === 'warning';
     });
   } catch { return false; }
-}
-
-function generateInsights(sessions, stats, language = 'c') {
-  const insights = [];
-  try {
-    const { totalRuns, successes, byType, consecutiveTLE } = stats;
-    if (totalRuns === 0) return [];
-
-    const successRate = totalRuns > 0 ? (successes / totalRuns) * 100 : 0;
-    const langLabel = LANGUAGE_META[language]?.label || 'code';
-
-    // Insight 1 — Success rate
-    if (successRate >= 80) {
-      insights.push({ icon: 'star', title: 'Great accuracy!', text: `${successRate.toFixed(0)}% success rate — you write clean ${langLabel}. Keep it up!`, color: '#059669' });
-    } else if (successRate >= 50) {
-      insights.push({ icon: 'trending', title: 'Improving steadily', text: `${successRate.toFixed(0)}% success rate. Try reading errors top-down to fix root causes faster.`, color: '#0ea5e9' });
-    } else if (totalRuns >= 3) {
-      insights.push({ icon: 'bulb', title: 'Error patterns detected', text: `${(100 - successRate).toFixed(0)}% of runs have errors. Focus on one error type at a time.`, color: '#f59e0b' });
-    }
-
-    // Insight 1.5 — Improvement evidence
-    if (stats.improvement?.topImprovement) {
-      insights.push({
-        icon: 'trending',
-        title: 'Measurable Skill Growth!',
-        text: `${stats.improvement.topImprovement.text} across recent runs. Outstanding progress!`,
-        color: '#059669',
-      });
-    }
-
-    // Insight 2 — Top error
-    const topErr = Object.entries(byType).sort(([,a],[,b])=>b-a)[0];
-    if (topErr) {
-      const [type, count] = topErr;
-      const tips = getTips(type, language);
-      if (tips?.length) {
-        insights.push({ icon: 'target', title: `Top mistake: ${type}`, text: `You've hit this ${count} time${count>1?'s':''} — ${tips[0]}`, color: ERROR_TYPES[type]?.color ?? '#6366f1' });
-      }
-    }
-
-    // Insight 3 — TLE
-    if (consecutiveTLE >= 2) {
-      insights.push({ icon: 'infinity', title: 'Infinite loop pattern', text: `${consecutiveTLE} consecutive TLEs — check your loop increment (i++) and condition.`, color: '#d97706' });
-    }
-
-
-    // Insight 5 — streak
-    const streak = computeStreak(sessions);
-    if (streak >= 3) {
-      insights.push({ icon: 'fire', title: `${streak}-day coding streak!`, text: `You've compiled code for ${streak} days in a row. Consistency is the key to mastery.`, color: '#f97316' });
-    }
-
-    // Insight 6 — no errors today
-    const todaySuccess = checkErrorFreeDay(sessions);
-    if (todaySuccess) {
-      insights.push({ icon: 'gem', title: 'Error-free session today!', text: `All your runs today compiled successfully. You\'re on fire!`, color: '#06b6d4' });
-    }
-
-  } catch { /* safe */ }
-
-  // Always return at least 1 insight
-  if (insights.length === 0) {
-    insights.push({ icon: 'rocket', title: 'Getting started', text: 'Run some code to unlock personalized insights based on your patterns!', color: '#10b981' });
-  }
-
-  return insights.slice(0, 4);
 }
 
 // ─── 1. KPI Hero Cards ────────────────────────────────────────────────────────
@@ -740,10 +674,6 @@ function SessionSummary({ sessions }) {
     return sev === 'success' || sev === 'warning';
   }).length;
 
-  const first = todaySessions[0]?.timestamp;
-  const last = todaySessions[todaySessions.length - 1]?.timestamp;
-  const duration = first && last ? Math.round((last - first) / 60000) : 0;
-
   const topToday = (() => {
     const m = {};
     todaySessions.forEach(s => { if (s.subtype !== 'Successful Run') m[s.subtype] = (m[s.subtype] || 0) + 1; });
@@ -767,10 +697,6 @@ function SessionSummary({ sessions }) {
         <div className={styles.sessionKpi}>
           <span className={styles.sessionKpiVal} style={{ color: '#ef4444' }}>{todayErrors}</span>
           <span className={styles.sessionKpiLabel}>Errors</span>
-        </div>
-        <div className={styles.sessionKpi}>
-          <span className={styles.sessionKpiVal}>{duration}m</span>
-          <span className={styles.sessionKpiLabel}>Active Time</span>
         </div>
       </div>
 
@@ -797,76 +723,6 @@ function SessionSummary({ sessions }) {
               </div>
             );
           })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─── 10. AI Insight Cards ─────────────────────────────────────────────────────
-function InsightIcon({ name, color }) {
-  const s = { width: 22, height: 22, display: 'block', flexShrink: 0 };
-  switch (name) {
-    case 'star':
-      return (<svg style={s} viewBox="0 0 24 24" fill={color}><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>);
-    case 'trending':
-      return (<svg style={s} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>);
-    case 'bulb':
-      return (<svg style={s} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="9" y1="18" x2="15" y2="18"/><line x1="10" y1="22" x2="14" y2="22"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0018 8 6 6 0 006 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 018.91 14"/></svg>);
-    case 'target':
-      return (<svg style={s} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>);
-    case 'infinity':
-      return (<svg style={s} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 12c-2-2.5-4-4-6-4a4 4 0 000 8c2 0 4-1.5 6-4z"/><path d="M12 12c2 2.5 4 4 6 4a4 4 0 000-8c-2 0-4 1.5-6 4z"/></svg>);
-    case 'bolt':
-      return (<svg style={s} viewBox="0 0 24 24" fill={color}><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>);
-    case 'search':
-      return (<svg style={s} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>);
-    case 'fire':
-      return (<svg style={s} viewBox="0 0 24 24" fill={color}><path d="M12 2c0 0-5 5.5-5 10a5 5 0 0010 0c0-4.5-5-10-5-10zm0 14a2 2 0 01-2-2c0-2 2-4.5 2-4.5s2 2.5 2 4.5a2 2 0 01-2 2z"/></svg>);
-    case 'gem':
-      return (<svg style={s} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="6 3 18 3 22 9 12 22 2 9"/><line x1="2" y1="9" x2="22" y2="9"/><line x1="12" y1="3" x2="6" y2="9"/><line x1="12" y1="3" x2="18" y2="9"/></svg>);
-    case 'rocket':
-      return (<svg style={s} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 00-2.91-.09z"/><path d="M12 15l-3-3a22 22 0 012-3.95A12.88 12.88 0 0122 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 01-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg>);
-    default:
-      return (<svg style={s} viewBox="0 0 24 24" fill={color}><circle cx="12" cy="12" r="5"/></svg>);
-  }
-}
-
-function InsightCards({ sessions, stats, language = 'c' }) {
-  const [active, setActive] = useState(0);
-  const insights = generateInsights(sessions, stats, language);
-  const timerRef = useRef(null);
-
-  useEffect(() => {
-    if (insights.length <= 1) return;
-    timerRef.current = setInterval(() => {
-      setActive(prev => (prev + 1) % insights.length);
-    }, 8000);
-    return () => clearInterval(timerRef.current);
-  }, [insights.length]);
-
-  if (insights.length === 0) return null;
-
-  const ins = insights[active];
-  return (
-    <div className={styles.insightWrap}>
-      <div className={styles.insightCard} key={active} style={{ borderLeftColor: ins.color }}>
-        <div className={styles.insightIcon}><InsightIcon name={ins.icon} color={ins.color} /></div>
-        <div className={styles.insightContent}>
-          <div className={styles.insightTitle} style={{ color: ins.color }}>{ins.title}</div>
-          <div className={styles.insightText}>{ins.text}</div>
-        </div>
-      </div>
-      {insights.length > 1 && (
-        <div className={styles.insightDots}>
-          {insights.map((_, i) => (
-            <button key={i}
-              className={`${styles.insightDot} ${i === active ? styles.insightDotActive : ''}`}
-              onClick={() => { setActive(i); clearInterval(timerRef.current); }}
-              aria-label={`Insight ${i + 1}`}
-              style={i === active ? { background: ins.color } : {}}
-            />
-          ))}
         </div>
       )}
     </div>
@@ -1026,11 +882,14 @@ export default function AnalyticsPanel({ onClose, selectedLanguage = 'c' }) {
   const [stats, setStats] = useState(() => bugTrackerStore.getStats(selectedLanguage));
   const [cloudStats, setCloudStats] = useState(() => analyticsStore.getStats(selectedLanguage));
   const [closing, setClosing] = useState(false);
+  const [confirmingClear, setConfirmingClear] = useState(false);
+  const [isClearing, setIsClearing] = useState(false);
 
   useEffect(() => {
     setSessions(bugTrackerStore.getSessions(selectedLanguage));
     setStats(bugTrackerStore.getStats(selectedLanguage));
     setCloudStats(analyticsStore.getStats(selectedLanguage));
+    setConfirmingClear(false);
   }, [selectedLanguage]);
 
   useEffect(() => {
@@ -1060,7 +919,26 @@ export default function AnalyticsPanel({ onClose, selectedLanguage = 'c' }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [handleClose]);
 
+  const handleConfirmClear = useCallback(async () => {
+    if (isClearing) return;
+    setIsClearing(true);
+    try {
+      await Promise.all([
+        bugTrackerStore.reset(selectedLanguage),
+        analyticsStore.resetCloudStats(selectedLanguage),
+      ]);
+      setConfirmingClear(false);
+    } finally {
+      setIsClearing(false);
+    }
+  }, [isClearing, selectedLanguage]);
+
   const hasData = stats.totalRuns > 0;
+  const hasClearableData = hasData
+    || (cloudStats.total_runs ?? 0) > 0
+    || (cloudStats.time_spent ?? 0) > 0
+    || (cloudStats.current_streak ?? 0) > 0;
+  const langLabel = LANGUAGE_META[selectedLanguage]?.label || selectedLanguage.toUpperCase();
 
   return (
     <>
@@ -1089,31 +967,32 @@ export default function AnalyticsPanel({ onClose, selectedLanguage = 'c' }) {
             </span>
           </div>
           <div className={styles.headerActions}>
-            {stats.totalRuns > 0 && (
-              <>
-                <span
-                  style={{
-                    fontSize: '0.7rem',
-                    color: sessions.length >= MAX_SESSIONS ? '#f59e0b' : '#94a3b8',
-                    fontVariantNumeric: 'tabular-nums',
-                    marginRight: 4,
-                  }}
-                  title={sessions.length >= MAX_SESSIONS
-                    ? 'Local limit reached — older events will be archived to PostgreSQL once the database is integrated'
-                    : `Tracking last ${MAX_SESSIONS} events locally`
-                  }
-                >
-                  {sessions.length >= MAX_SESSIONS ? '⚠ ' : ''}{sessions.length} / {MAX_SESSIONS}
-                </span>
-                <button
-                  className={styles.clearBtn}
-                  onClick={() => { bugTrackerStore.reset(selectedLanguage); }}
-                  id="analytics-clear-btn"
-                  title="Clear all analytics data"
-                >
-                  Clear Data
-                </button>
-              </>
+            {hasData && (
+              <span
+                style={{
+                  fontSize: '0.7rem',
+                  color: sessions.length >= MAX_SESSIONS ? '#f59e0b' : '#94a3b8',
+                  fontVariantNumeric: 'tabular-nums',
+                  marginRight: 4,
+                }}
+                title={sessions.length >= MAX_SESSIONS
+                  ? 'Local limit reached — older events will be archived to PostgreSQL once the database is integrated'
+                  : `Tracking last ${MAX_SESSIONS} events locally`
+                }
+              >
+                {sessions.length >= MAX_SESSIONS ? '⚠ ' : ''}{sessions.length} / {MAX_SESSIONS}
+              </span>
+            )}
+            {hasClearableData && (
+              <button
+                className={styles.clearBtn}
+                onClick={() => setConfirmingClear(v => !v)}
+                id="analytics-clear-btn"
+                title="Clear analytics data"
+                disabled={isClearing}
+              >
+                Clear Data
+              </button>
             )}
             <button
               className={styles.closeBtn}
@@ -1123,6 +1002,34 @@ export default function AnalyticsPanel({ onClose, selectedLanguage = 'c' }) {
             >×</button>
           </div>
         </div>
+
+        {/* ── Clear Confirmation Bar ──────────────────────────────── */}
+        {confirmingClear && (
+          <div className={styles.confirmBar} role="alertdialog" aria-label="Confirm clear analytics">
+            <span className={styles.confirmText}>
+              Reset <strong>{langLabel}</strong> runs, errors, time spent, and streak to 0? (AI token usage is kept.)
+            </span>
+            <div className={styles.confirmActions}>
+              <button
+                type="button"
+                className={styles.confirmCancelBtn}
+                onClick={() => setConfirmingClear(false)}
+                disabled={isClearing}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={styles.confirmDangerBtn}
+                onClick={handleConfirmClear}
+                disabled={isClearing}
+                id="analytics-confirm-clear-btn"
+              >
+                {isClearing ? 'Clearing…' : 'Yes, Reset'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* ── Body ───────────────────────────────────────────────── */}
         <div className={styles.panelBody}>
@@ -1182,10 +1089,6 @@ export default function AnalyticsPanel({ onClose, selectedLanguage = 'c' }) {
                 <SessionSummary sessions={sessions} />
               </Section>
 
-              {/* 10 — AI Insights */}
-              <Section title="Personalized Insights">
-                <InsightCards sessions={sessions} stats={stats} language={selectedLanguage} />
-              </Section>
             </>
           )}
         </div>

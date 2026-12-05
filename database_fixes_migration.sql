@@ -334,6 +334,62 @@ EXECUTE FUNCTION public.reset_user_stats_on_bug_delete();
 
 
 -- ──────────────────────────────────────────────────────────────────────────
+-- FIX 6 │ reset_user_analytics — reset per-language runs, time_spent, streak
+-- ──────────────────────────────────────────────────────────────────────────
+-- Allows authenticated users to clear their own analytics (keeping AI token usage
+-- intact) cleanly under RLS via SECURITY DEFINER.
+CREATE OR REPLACE FUNCTION public.reset_user_analytics(p_language TEXT DEFAULT 'c')
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+  v_user_id       UUID := auth.uid();
+  v_lang          TEXT;
+  v_total_runs    INT;
+  v_runs_by_lang  JSONB;
+  v_lang_runs     INT;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RETURN;
+  END IF;
+
+  v_lang := LOWER(COALESCE(p_language, 'c'));
+  IF v_lang NOT IN ('c', 'java', 'python') THEN
+    v_lang := 'c';
+  END IF;
+
+  SELECT COALESCE(total_runs, 0), COALESCE(runs_by_lang, '{}'::jsonb)
+  INTO   v_total_runs, v_runs_by_lang
+  FROM   public.user_stats
+  WHERE  id = v_user_id;
+
+  IF FOUND THEN
+    IF v_runs_by_lang = '{}'::jsonb THEN
+      v_lang_runs := CASE WHEN v_lang = 'c' THEN v_total_runs ELSE 0 END;
+    ELSE
+      v_lang_runs := COALESCE((v_runs_by_lang ->> v_lang)::INT, 0);
+    END IF;
+
+    UPDATE public.user_stats
+    SET
+      total_runs     = GREATEST(0, v_total_runs - v_lang_runs),
+      runs_by_lang   = jsonb_set(v_runs_by_lang, ARRAY[v_lang], '0'::jsonb, TRUE),
+      time_spent     = 0,
+      current_streak = 0
+    WHERE id = v_user_id;
+  END IF;
+
+  UPDATE public.user_analytics
+  SET last_activity_date = NULL
+  WHERE id = v_user_id;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.reset_user_analytics(TEXT) TO authenticated;
+
+
+-- ──────────────────────────────────────────────────────────────────────────
 -- VERIFY — run these queries after applying to confirm success
 -- ──────────────────────────────────────────────────────────────────────────
 -- SELECT column_name FROM information_schema.columns

@@ -880,6 +880,120 @@ app.get('/api/leaderboard', async (req, res) => {
   }
 });
 
+// ── POST /api/analytics/reset ─────────────────────────────────────────────────
+// Resets the authenticated user's per-language runs (subtracted from total_runs),
+// time_spent (0), current_streak (0), and last_activity_date (null), while
+// preserving ai_tokens_used and token_limit.
+app.post('/api/analytics/reset', apiLimiter, async (req, res) => {
+  const origin = req.headers.origin || '';
+  if (origin && !ALLOWED_ORIGINS.some(o => origin === o)) {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) {
+    return res.status(401).json({ error: 'Unauthorized: No session token provided.' });
+  }
+  const supabaseUser = await verifySupabaseToken(token);
+  if (!supabaseUser?.id) {
+    return res.status(401).json({ error: 'Unauthorized: Invalid or expired session.' });
+  }
+
+  if (!SUPABASE_SERVICE_KEY) {
+    return res.status(503).json({ error: 'SUPABASE_SERVICE_KEY not configured on server' });
+  }
+
+  const rawLang = String(req.body?.language || 'c').toLowerCase();
+  const lang = ['c', 'python', 'java'].includes(rawLang) ? rawLang : 'c';
+
+  try {
+    const statsRes = await fetch(
+      `${SUPABASE_URL}/rest/v1/user_stats?id=eq.${supabaseUser.id}&select=total_runs,runs_by_lang`,
+      {
+        headers: {
+          'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
+          'apikey':        SUPABASE_SERVICE_KEY,
+          'Content-Type':  'application/json',
+        },
+      }
+    );
+    if (!statsRes.ok) {
+      const errText = await statsRes.text();
+      console.error('[/api/analytics/reset] Lookup error:', errText);
+      return res.status(502).json({ error: 'Database error' });
+    }
+
+    const rows = await statsRes.json();
+    const row = Array.isArray(rows) ? rows[0] : null;
+    const prevMap = (row?.runs_by_lang && typeof row.runs_by_lang === 'object')
+      ? { ...row.runs_by_lang }
+      : {};
+    const hasLangEntries = Object.keys(prevMap).length > 0;
+    const langRuns = hasLangEntries
+      ? Number(prevMap[lang] || 0)
+      : (lang === 'c' ? Number(row?.total_runs || 0) : 0);
+    prevMap[lang] = 0;
+    const newTotalRuns = Math.max(0, Number(row?.total_runs || 0) - langRuns);
+
+    const patchStatsRes = await fetch(
+      `${SUPABASE_URL}/rest/v1/user_stats?id=eq.${supabaseUser.id}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
+          'apikey':        SUPABASE_SERVICE_KEY,
+          'Content-Type':  'application/json',
+          'Prefer':        'return=minimal',
+        },
+        body: JSON.stringify({
+          total_runs:     newTotalRuns,
+          runs_by_lang:   prevMap,
+          time_spent:     0,
+          current_streak: 0,
+        }),
+      }
+    );
+    if (!patchStatsRes.ok) {
+      const errText = await patchStatsRes.text();
+      console.error('[/api/analytics/reset] user_stats update error:', errText);
+      return res.status(502).json({ error: 'Database error' });
+    }
+
+    const patchAnalyticsRes = await fetch(
+      `${SUPABASE_URL}/rest/v1/user_analytics?id=eq.${supabaseUser.id}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
+          'apikey':        SUPABASE_SERVICE_KEY,
+          'Content-Type':  'application/json',
+          'Prefer':        'return=minimal',
+        },
+        body: JSON.stringify({ last_activity_date: null }),
+      }
+    );
+    if (!patchAnalyticsRes.ok) {
+      const errText = await patchAnalyticsRes.text();
+      console.error('[/api/analytics/reset] user_analytics update error:', errText);
+    }
+
+    _lbCache.clear();
+    return res.json({
+      success: true,
+      language: lang,
+      total_runs: newTotalRuns,
+      runs_by_lang: prevMap,
+      time_spent: 0,
+      current_streak: 0,
+      last_activity_date: null,
+    });
+  } catch (err) {
+    console.error('[/api/analytics/reset] Unexpected error:', err.message);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 
 
 
@@ -938,6 +1052,14 @@ app.post('/api/compile', compileLimiter, async (req, res) => {
 // ── Serve built React app in production ──────────────────────────────────────
 const distDir = path.join(__dirname, '..', 'dist');
 if (fs.existsSync(distDir)) {
+  // Vite emits content-hashed filenames under /assets — safe for 1-year immutable caching
+  const assetsDir = path.join(distDir, 'assets');
+  if (fs.existsSync(assetsDir)) {
+    app.use('/assets', express.static(assetsDir, {
+      maxAge: '1y',
+      immutable: true,
+    }));
+  }
   app.use(express.static(distDir));
 
   // /app route serves the React editor — requires a valid Supabase JWT cookie/header.

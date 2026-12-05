@@ -52,6 +52,7 @@ let localStats = createDefaultLocalStats();
 
 let listeners = [];
 let timeBuffer = 0; // Accumulate time locally before saving
+let resetSeq = 0;   // Invalidates in-flight time syncs when analytics is reset
 
 // Returns date as 'YYYY-MM-DD' in the user's LOCAL timezone
 export function toLocalDateStr(date = new Date()) {
@@ -409,6 +410,7 @@ export const analyticsStore = {
   async syncTimeSpent() {
     if (!supabase || !currentUserId || timeBuffer === 0) return;
     const toSync = timeBuffer;
+    const seqAtStart = resetSeq;
     timeBuffer = 0; // Clear buffer first to prevent double-counting in async race
 
     try {
@@ -418,8 +420,77 @@ export const analyticsStore = {
         .rpc('update_user_time_spent', { p_time_spent: localStats.time_spent });
       if (error) throw error;
     } catch (err) {
-      timeBuffer += toSync; // restore buffer on failure
+      if (resetSeq === seqAtStart) {
+        timeBuffer += toSync; // restore buffer on failure (unless reset happened mid-flight)
+      }
       console.error('[Analytics] Failed to sync time spent:', err.message);
+    }
+  },
+
+  // Reset selected language's all-time runs, time spent, and streak (preserving AI token usage).
+  async resetCloudStats(language = null) {
+    const lang = SUPPORTED_LANGS.includes((language || activeLang || '').toLowerCase())
+      ? (language || activeLang).toLowerCase()
+      : 'c';
+
+    const prevMap = { ...(localStats.runs_by_lang || {}) };
+    const prevLangRuns = prevMap[lang] || 0;
+    prevMap[lang] = 0;
+    const remainingSum = Object.values(prevMap).reduce((s, v) => s + (v || 0), 0);
+
+    resetSeq += 1;
+    timeBuffer = 0;
+    localStats.runs_by_lang = prevMap;
+    saveLangNum('runs', lang, 0, currentUserId);
+    localStats.total_runs = Math.max(0, (localStats.total_runs || 0) - prevLangRuns, remainingSum);
+    localStats.time_spent = 0;
+    localStats.current_streak = 0;
+    localStats.last_activity_date = null;
+    this.notify();
+
+    if (!supabase || supabase.isDummy || !currentUserId) return;
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token || '';
+      if (token) {
+        const res = await fetch('/api/analytics/reset', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+          },
+          body: JSON.stringify({ language: lang }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          localStats.total_runs = data.total_runs ?? localStats.total_runs;
+          localStats.runs_by_lang = {
+            c: 0,
+            python: 0,
+            java: 0,
+            ...(data.runs_by_lang || {}),
+            [lang]: 0,
+          };
+          localStats.time_spent = 0;
+          localStats.current_streak = 0;
+          localStats.last_activity_date = null;
+          this.notify();
+          return;
+        }
+      }
+    } catch (err) {
+      console.warn('[Analytics] Server reset failed, trying RPC fallback:', err.message);
+    }
+
+    // Fallback to DB RPC if server endpoint returned 503 (missing service key) or failed
+    try {
+      const { error: rpcErr } = await supabase.rpc('reset_user_analytics', { p_language: lang });
+      if (rpcErr) {
+        await supabase.rpc('update_user_time_spent', { p_time_spent: 0 });
+      }
+    } catch (err) {
+      console.error('[Analytics] Failed to reset cloud stats:', err.message);
     }
   },
 

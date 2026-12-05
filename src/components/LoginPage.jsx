@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../useAuth.js';
 import { supabase } from '../supabaseClient.js';
-import workspaceBg from './Modern Purple Coding Workspace.png';
+import workspaceBg from './Modern Purple Coding Workspace.webp';
 import styles from './LoginPage.module.css';
 
 function AlertIcon({ variant }) {
@@ -91,6 +91,15 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   const passwordInputRef = useRef(null);
+
+  // Preload desktop background immediately while auth session check is in flight
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(min-width: 901px)').matches) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = workspaceBg;
+    }
+  }, []);
 
   // If user is already authenticated, redirect to the app immediately
   useEffect(() => {

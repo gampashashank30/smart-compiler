@@ -135,10 +135,71 @@
   white-space: nowrap;
   letter-spacing: -0.01em;
 }
-.clearBtn:hover {
+.clearBtn:hover:not(:disabled) {
   background: #fef2f2;
   border-color: #fca5a5;
   color: #dc2626;
+}
+.clearBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.confirmBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 20px;
+  background: #fef2f2;
+  border-bottom: 1px solid #fecaca;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+.confirmText {
+  font-size: 12px;
+  color: #991b1b;
+  line-height: 1.4;
+  flex: 1;
+  min-width: 180px;
+}
+.confirmActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.confirmCancelBtn,
+.confirmDangerBtn {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 7px;
+  padding: 5px 11px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.confirmCancelBtn {
+  background: #ffffff;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+.confirmCancelBtn:hover:not(:disabled) {
+  background: #f8fafc;
+}
+.confirmDangerBtn {
+  background: #dc2626;
+  color: #ffffff;
+  border: 1px solid #dc2626;
+}
+.confirmDangerBtn:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+.confirmCancelBtn:disabled,
+.confirmDangerBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 /* ─── Scrollable body ───────────────────────────────────────────── */
@@ -708,7 +769,7 @@
 }
 .sessionKpis {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
 }
 .sessionKpi {
@@ -887,7 +948,7 @@
   .panel { width: 100vw; }
   .heroGrid { grid-template-columns: repeat(2, 1fr); }
   .badgesGrid { grid-template-columns: repeat(3, 1fr); }
-  .sessionKpis { grid-template-columns: repeat(2, 1fr); }
+  .sessionKpis { grid-template-columns: repeat(3, 1fr); }
 }
 
 /* ─── Cloud Card & Profile Styles ───────────────────────────────── */
