@@ -129,12 +129,16 @@ export const analyticsStore = {
         const providerName = user.app_metadata?.provider ?? 'email';
         const googleIdentity = user.identities?.find(i => i.provider === 'google');
         const googleId = googleIdentity?.identity_data?.sub ?? null;
+        const displayName = user.user_metadata?.full_name || user.user_metadata?.name || null;
+        const avatarUrl = user.user_metadata?.avatar_url || user.user_metadata?.picture || null;
 
         const newAnalyticsRow = {
           id: initUserId,
           email: user.email,
           provider: providerName,
           google_id: googleId,
+          display_name: displayName,
+          avatar_url: avatarUrl,
           last_activity_date: null
         };
         

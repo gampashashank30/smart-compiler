@@ -30,33 +30,80 @@ CREATE INDEX IF NOT EXISTS idx_bug_events_user_lang
 
 
 -- ──────────────────────────────────────────────────────────────────────────
--- FIX 2 │ user_stats — add missing `runs_by_lang` column
+-- FIX 2 │ user_stats (`runs_by_lang`, `clean_runs`, `clean_runs_by_lang`)
+--         + `user_daily_runs` table for rolling 7-day "This Week" rankings
 -- ──────────────────────────────────────────────────────────────────────────
--- The updated record_user_run (below) increments a per-language run counter
--- stored as JSONB.  Add the column so the function can write to it.
 ALTER TABLE public.user_stats
   ADD COLUMN IF NOT EXISTS runs_by_lang JSONB DEFAULT '{}'::jsonb;
 
+ALTER TABLE public.user_stats
+  ADD COLUMN IF NOT EXISTS clean_runs INT;
+
+ALTER TABLE public.user_stats
+  ADD COLUMN IF NOT EXISTS clean_runs_by_lang JSONB;
+
+-- One-time backfill for existing users created before clean-run tracking existed
+UPDATE public.user_stats
+SET
+  clean_runs         = COALESCE(total_runs, 0),
+  clean_runs_by_lang = COALESCE(runs_by_lang, '{}'::jsonb)
+WHERE clean_runs IS NULL;
+
+UPDATE public.user_stats
+SET clean_runs_by_lang = '{}'::jsonb
+WHERE clean_runs_by_lang IS NULL;
+
+ALTER TABLE public.user_stats
+  ALTER COLUMN clean_runs SET DEFAULT 0,
+  ALTER COLUMN clean_runs SET NOT NULL,
+  ALTER COLUMN clean_runs_by_lang SET DEFAULT '{}'::jsonb,
+  ALTER COLUMN clean_runs_by_lang SET NOT NULL;
+
 COMMENT ON COLUMN public.user_stats.runs_by_lang IS
   'JSON map of language → run count, e.g. {"c": 12, "python": 4, "java": 1}';
+COMMENT ON COLUMN public.user_stats.clean_runs IS
+  'Count of error-free runs (exitCode = 0, no compile errors) used for +10 XP';
+COMMENT ON COLUMN public.user_stats.clean_runs_by_lang IS
+  'JSON map of language → clean run count used for per-language leaderboard XP';
+
+-- Per-day, per-language run log so "This Week" counts only the last 7 days
+CREATE TABLE IF NOT EXISTS public.user_daily_runs (
+  user_id    UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  run_date   DATE NOT NULL,
+  language   TEXT NOT NULL CHECK (language IN ('c', 'python', 'java')),
+  total_runs INT  NOT NULL DEFAULT 0,
+  clean_runs INT  NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, run_date, language)
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_daily_runs_date
+  ON public.user_daily_runs (run_date, language);
+
+ALTER TABLE public.user_daily_runs ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can view their own daily runs" ON public.user_daily_runs;
+CREATE POLICY "Users can view their own daily runs"
+  ON public.user_daily_runs FOR SELECT
+  USING (auth.uid() = user_id);
 
 
 -- ──────────────────────────────────────────────────────────────────────────
--- FIX 3 │ record_user_run — align to 5-parameter signature
+-- SUPPORT │ Ensure display_name and avatar_url columns exist on user_analytics
 -- ──────────────────────────────────────────────────────────────────────────
--- Root cause: security_hardening_migration.sql defines the function with
--- only 3 params (p_user_id, p_user_email, p_local_date).
--- Both server/index.js and server/ws-executor.js call it with 5 params:
---   p_user_id, p_user_email, p_local_date, p_language, p_is_clean_run
--- Supabase RPC calls with mismatched params return a 404 / function-not-found
--- error, so run counts and streaks are never recorded on any clean database.
---
--- This replacement:
---   • Accepts all five parameters.
---   • Preserves the existing streak and total_runs logic exactly.
---   • Adds per-language run counting into runs_by_lang JSONB.
---   • p_is_clean_run is accepted for future use (reserved for analytics).
+-- record_user_run and get_leaderboard reference these columns. Add them safely if absent.
+ALTER TABLE public.user_analytics
+  ADD COLUMN IF NOT EXISTS display_name TEXT,
+  ADD COLUMN IF NOT EXISTS avatar_url   TEXT;
 
+COMMENT ON COLUMN public.user_analytics.display_name IS
+  'User-visible name from Google profile or manual entry';
+COMMENT ON COLUMN public.user_analytics.avatar_url IS
+  'Google profile picture URL or null for email-only users';
+
+
+-- ──────────────────────────────────────────────────────────────────────────
+-- FIX 3 │ record_user_run — record runs, clean XP, daily log & profile info
+-- ──────────────────────────────────────────────────────────────────────────
 DROP FUNCTION IF EXISTS public.record_user_run(UUID, TEXT, TEXT);
 
 CREATE OR REPLACE FUNCTION public.record_user_run(
@@ -76,6 +123,10 @@ DECLARE
   v_new_streak     INT := 1;
   v_lang           TEXT;
   v_current_count  INT;
+  v_clean_count    INT;
+  v_is_clean       BOOLEAN := COALESCE(p_is_clean_run, FALSE);
+  v_display_name   TEXT;
+  v_avatar_url     TEXT;
 BEGIN
   -- Normalise language to one of the three supported values
   v_lang := LOWER(COALESCE(p_language, 'c'));
@@ -83,13 +134,29 @@ BEGIN
     v_lang := 'c';
   END IF;
 
-  -- ── Ensure rows exist ────────────────────────────────────────────────────
-  INSERT INTO public.user_analytics (id, email, last_activity_date)
-  VALUES (p_user_id, p_user_email, NULL)
-  ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email;
+  -- Pull profile name & avatar from auth.users metadata when available (Bug 5 fix)
+  BEGIN
+    SELECT
+      NULLIF(TRIM(COALESCE(raw_user_meta_data->>'full_name', raw_user_meta_data->>'name', raw_user_meta_data->>'user_name', '')), ''),
+      NULLIF(TRIM(COALESCE(raw_user_meta_data->>'avatar_url', raw_user_meta_data->>'picture', '')), '')
+    INTO v_display_name, v_avatar_url
+    FROM auth.users
+    WHERE id = p_user_id;
+  EXCEPTION WHEN OTHERS THEN
+    v_display_name := NULL;
+    v_avatar_url   := NULL;
+  END;
 
-  INSERT INTO public.user_stats (id, total_runs, current_streak, runs_by_lang)
-  VALUES (p_user_id, 0, 0, '{}'::jsonb)
+  -- ── Ensure rows exist (and backfill missing display_name / avatar_url) ────
+  INSERT INTO public.user_analytics (id, email, display_name, avatar_url, last_activity_date)
+  VALUES (p_user_id, p_user_email, v_display_name, v_avatar_url, NULL)
+  ON CONFLICT (id) DO UPDATE
+    SET email        = EXCLUDED.email,
+        display_name = COALESCE(NULLIF(public.user_analytics.display_name, ''), EXCLUDED.display_name),
+        avatar_url   = COALESCE(NULLIF(public.user_analytics.avatar_url, ''),   EXCLUDED.avatar_url);
+
+  INSERT INTO public.user_stats (id, total_runs, clean_runs, current_streak, runs_by_lang, clean_runs_by_lang)
+  VALUES (p_user_id, 0, 0, 0, '{}'::jsonb, '{}'::jsonb)
   ON CONFLICT (id) DO NOTHING;
 
   -- ── Read current state ───────────────────────────────────────────────────
@@ -120,22 +187,39 @@ BEGIN
   SET    last_activity_date = GREATEST(COALESCE(last_activity_date, p_local_date::DATE), p_local_date::DATE)
   WHERE  id = p_user_id;
 
-  -- ── Update total_runs, streak, and per-language counter ─────────────────
-  -- Read existing count for this language (default 0 if key absent)
-  SELECT COALESCE((runs_by_lang ->> v_lang)::INT, 0)
-  INTO   v_current_count
-  FROM   public.user_stats
-  WHERE  id = p_user_id;
+  -- ── Record daily run bucket (for accurate rolling 7-day "This Week") ────
+  INSERT INTO public.user_daily_runs (user_id, run_date, language, total_runs, clean_runs)
+  VALUES (p_user_id, p_local_date::DATE, v_lang, 1, CASE WHEN v_is_clean THEN 1 ELSE 0 END)
+  ON CONFLICT (user_id, run_date, language) DO UPDATE
+    SET total_runs = public.user_daily_runs.total_runs + 1,
+        clean_runs = public.user_daily_runs.clean_runs + CASE WHEN v_is_clean THEN 1 ELSE 0 END;
+
+  -- ── Update total_runs, clean_runs (only if clean), streak & maps ─────────
+  SELECT
+    COALESCE((runs_by_lang       ->> v_lang)::INT, 0),
+    COALESCE((clean_runs_by_lang ->> v_lang)::INT, 0)
+  INTO v_current_count, v_clean_count
+  FROM public.user_stats
+  WHERE id = p_user_id;
 
   UPDATE public.user_stats
   SET
     total_runs   = COALESCE(total_runs, 0) + 1,
+    clean_runs   = COALESCE(clean_runs, 0) + CASE WHEN v_is_clean THEN 1 ELSE 0 END,
     current_streak = v_new_streak,
     runs_by_lang = jsonb_set(
       COALESCE(runs_by_lang, '{}'::jsonb),
       ARRAY[v_lang],
       to_jsonb(COALESCE(v_current_count, 0) + 1)
-    )
+    ),
+    clean_runs_by_lang = CASE
+      WHEN v_is_clean THEN jsonb_set(
+        COALESCE(clean_runs_by_lang, '{}'::jsonb),
+        ARRAY[v_lang],
+        to_jsonb(COALESCE(v_clean_count, 0) + 1)
+      )
+      ELSE COALESCE(clean_runs_by_lang, '{}'::jsonb)
+    END
   WHERE id = p_user_id;
 END;
 $$;
@@ -146,29 +230,14 @@ GRANT EXECUTE ON FUNCTION public.record_user_run(UUID, TEXT, TEXT, TEXT, BOOLEAN
 
 
 -- ──────────────────────────────────────────────────────────────────────────
--- FIX 4 │ get_leaderboard — create missing RPC
+-- FIX 4 │ get_leaderboard — fix Bugs 1–5
 -- ──────────────────────────────────────────────────────────────────────────
--- Root cause: server/index.js:760 calls /rest/v1/rpc/get_leaderboard with
---   { p_language: "all"|"c"|"python"|"java",  p_timeframe: "weekly"|"alltime" }
--- This function never existed in any migration file, so the leaderboard
--- endpoint always returns 502.
---
--- Return shape expected by LeaderboardPanel.jsx (server just forwards the array):
---   [ { rank, user_id, display_name, avatar_url, total_runs, current_streak,
---       runs_by_lang, weekly_runs }, ... ]
---
--- Implementation notes:
---   • For p_timeframe = 'weekly': we rank by runs made in the last 7 days,
---     computed from bug_events or approximated via last_activity_date.
---     Because we do not yet store a per-day runs table, weekly_runs is
---     approximated as total_runs for 'weekly' (a TODO documented below).
---   • For p_timeframe = 'alltime': we rank by total_runs.
---   • For p_language ≠ 'all': we rank by runs_by_lang->p_language.
---   • Returns at most 100 rows.
---   • SECURITY DEFINER so it can read user_analytics and user_stats
---     even when RLS is active; only non-sensitive fields are returned.
-
--- Drop the old version first so we can change the return type
+-- Fixes:
+--   1. Filter by language: users with 0 runs in selected language are excluded.
+--   2. Fix legacy 'c' fallback: only treat empty/null JSONB as 'c' (never credit Python/Java runs to C).
+--   3. True 7-day "This Week": aggregate from user_daily_runs (last 7 days), not all-time total_runs.
+--   4. Clean Run XP: award +10 XP only for clean_runs (exitCode = 0, no compile errors).
+--   5. Profiles: return ua.display_name and ua.avatar_url populated from auth.users.
 DROP FUNCTION IF EXISTS public.get_leaderboard(TEXT, TEXT);
 
 CREATE OR REPLACE FUNCTION public.get_leaderboard(
@@ -192,7 +261,6 @@ AS $$
 DECLARE
   v_lang TEXT;
 BEGIN
-  -- Normalise inputs
   v_lang := LOWER(COALESCE(p_language, 'all'));
   IF v_lang NOT IN ('all', 'c', 'python', 'java') THEN
     v_lang := 'all';
@@ -203,49 +271,71 @@ BEGIN
   END IF;
 
   RETURN QUERY
-  WITH calculated AS (
+  WITH weekly_agg AS (
     SELECT
-      ua.id                                           AS user_id,
+      udr.user_id,
+      COALESCE(SUM(udr.total_runs), 0)::INT AS w_total_runs,
+      COALESCE(SUM(udr.clean_runs), 0)::INT AS w_clean_total,
+      COALESCE(SUM(CASE WHEN udr.language = v_lang THEN udr.clean_runs ELSE 0 END), 0)::INT AS w_clean_lang,
+      jsonb_strip_nulls(jsonb_build_object(
+        'c',      NULLIF(SUM(CASE WHEN udr.language = 'c'      THEN udr.total_runs ELSE 0 END), 0)::INT,
+        'python', NULLIF(SUM(CASE WHEN udr.language = 'python' THEN udr.total_runs ELSE 0 END), 0)::INT,
+        'java',   NULLIF(SUM(CASE WHEN udr.language = 'java'   THEN udr.total_runs ELSE 0 END), 0)::INT
+      )) AS w_runs_by_lang
+    FROM public.user_daily_runs udr
+    WHERE udr.run_date >= (CURRENT_DATE - INTERVAL '6 days')::DATE
+    GROUP BY udr.user_id
+  ),
+  base AS (
+    SELECT
+      ua.id AS user_id,
       COALESCE(NULLIF(ua.display_name, ''), split_part(ua.email, '@', 1), 'Coder') AS display_name,
       ua.avatar_url,
-      COALESCE(us.total_runs, 0)                      AS total_runs,
-      -- Effective streak: 0 if the user missed at least one full calendar day
       CASE
         WHEN ua.last_activity_date IS NOT NULL
          AND ua.last_activity_date >= (CURRENT_DATE - INTERVAL '1 day')::DATE
           THEN COALESCE(us.current_streak, 0)
         ELSE 0
-      END                                             AS current_streak,
-      -- Ensure runs_by_lang is populated
-      CASE 
+      END AS effective_streak,
+      CASE
+        WHEN p_timeframe = 'weekly' THEN COALESCE(wa.w_total_runs, 0)
+        ELSE COALESCE(us.total_runs, 0)
+      END AS scoped_total_runs,
+      CASE
+        WHEN p_timeframe = 'weekly' THEN
+          CASE
+            WHEN v_lang = 'all' THEN COALESCE(wa.w_clean_total, 0)
+            ELSE COALESCE(wa.w_clean_lang, 0)
+          END
+        ELSE
+          CASE
+            WHEN v_lang = 'all' THEN COALESCE(us.clean_runs, 0)
+            WHEN us.clean_runs_by_lang IS NULL OR us.clean_runs_by_lang = '{}'::jsonb THEN
+              CASE WHEN v_lang = 'c' THEN COALESCE(us.clean_runs, 0) ELSE 0 END
+            ELSE
+              COALESCE((us.clean_runs_by_lang ->> v_lang)::INT, 0)
+          END
+      END AS scored_clean_runs,
+      CASE
+        WHEN p_timeframe = 'weekly' THEN COALESCE(wa.w_runs_by_lang, '{}'::jsonb)
         WHEN us.runs_by_lang IS NOT NULL AND us.runs_by_lang != '{}'::jsonb THEN us.runs_by_lang
         ELSE jsonb_build_object('c', COALESCE(us.total_runs, 0))
-      END AS runs_by_lang,
-      -- Calculate XP based on runs (+10 XP) and active daily streak (+20 XP/day)
-      (
-        CASE
-          WHEN v_lang = 'all' THEN (COALESCE(us.total_runs, 0) * 10)
-          ELSE (COALESCE((us.runs_by_lang ->> v_lang)::INT, CASE WHEN v_lang = 'c' THEN COALESCE(us.total_runs, 0) ELSE 0 END) * 10)
-        END + (
-          CASE
-            WHEN ua.last_activity_date IS NOT NULL
-             AND ua.last_activity_date >= (CURRENT_DATE - INTERVAL '1 day')::DATE
-              THEN COALESCE(us.current_streak, 0)
-            ELSE 0
-          END * 20
-        )
-      )::INT AS xp
-    FROM   public.user_analytics ua
-    JOIN   public.user_stats     us ON us.id = ua.id
-    WHERE
-      -- Exclude users with 0 runs
-      COALESCE(us.total_runs, 0) > 0
-      -- For 'weekly': show users active in last 7 days, or fallback to all active users if last_activity_date is null
-      AND (
-        p_timeframe = 'alltime'
-        OR ua.last_activity_date IS NULL
-        OR ua.last_activity_date >= (CURRENT_DATE - INTERVAL '7 days')::DATE
-      )
+      END AS scoped_runs_by_lang
+    FROM public.user_analytics ua
+    JOIN public.user_stats     us ON us.id = ua.id
+    LEFT JOIN weekly_agg       wa ON wa.user_id = ua.id
+  ),
+  calculated AS (
+    SELECT
+      b.user_id,
+      b.display_name,
+      b.avatar_url,
+      ((b.scored_clean_runs * 10) + (b.effective_streak * 20))::INT AS xp,
+      b.scoped_total_runs AS total_runs,
+      b.effective_streak  AS current_streak,
+      b.scoped_runs_by_lang AS runs_by_lang
+    FROM base b
+    WHERE b.scored_clean_runs > 0
   )
   SELECT
     ROW_NUMBER() OVER (ORDER BY c.xp DESC, c.current_streak DESC, c.total_runs DESC) AS rank,
@@ -267,20 +357,6 @@ GRANT EXECUTE ON FUNCTION public.get_leaderboard(TEXT, TEXT) TO service_role, an
 
 -- Ensure execute permissions on record_user_run are not blocked
 GRANT EXECUTE ON FUNCTION public.record_user_run(UUID, TEXT, TEXT, TEXT, BOOLEAN) TO service_role, authenticated, anon;
-
-
--- ──────────────────────────────────────────────────────────────────────────
--- SUPPORT │ Ensure display_name and avatar_url columns exist on user_analytics
--- ──────────────────────────────────────────────────────────────────────────
--- get_leaderboard references these columns.  Add them safely if absent.
-ALTER TABLE public.user_analytics
-  ADD COLUMN IF NOT EXISTS display_name TEXT,
-  ADD COLUMN IF NOT EXISTS avatar_url   TEXT;
-
-COMMENT ON COLUMN public.user_analytics.display_name IS
-  'User-visible name from Google profile or manual entry';
-COMMENT ON COLUMN public.user_analytics.avatar_url IS
-  'Google profile picture URL or null for email-only users';
 
 
 -- ──────────────────────────────────────────────────────────────────────────
@@ -344,11 +420,14 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 AS $$
 DECLARE
-  v_user_id       UUID := auth.uid();
-  v_lang          TEXT;
-  v_total_runs    INT;
-  v_runs_by_lang  JSONB;
-  v_lang_runs     INT;
+  v_user_id            UUID := auth.uid();
+  v_lang               TEXT;
+  v_total_runs         INT;
+  v_clean_runs         INT;
+  v_runs_by_lang       JSONB;
+  v_clean_runs_by_lang JSONB;
+  v_lang_runs          INT;
+  v_lang_clean_runs    INT;
 BEGIN
   IF v_user_id IS NULL THEN
     RETURN;
@@ -359,10 +438,14 @@ BEGIN
     v_lang := 'c';
   END IF;
 
-  SELECT COALESCE(total_runs, 0), COALESCE(runs_by_lang, '{}'::jsonb)
-  INTO   v_total_runs, v_runs_by_lang
-  FROM   public.user_stats
-  WHERE  id = v_user_id;
+  SELECT
+    COALESCE(total_runs, 0),
+    COALESCE(clean_runs, 0),
+    COALESCE(runs_by_lang, '{}'::jsonb),
+    COALESCE(clean_runs_by_lang, '{}'::jsonb)
+  INTO v_total_runs, v_clean_runs, v_runs_by_lang, v_clean_runs_by_lang
+  FROM public.user_stats
+  WHERE id = v_user_id;
 
   IF FOUND THEN
     IF v_runs_by_lang = '{}'::jsonb THEN
@@ -371,14 +454,26 @@ BEGIN
       v_lang_runs := COALESCE((v_runs_by_lang ->> v_lang)::INT, 0);
     END IF;
 
+    IF v_clean_runs_by_lang = '{}'::jsonb THEN
+      v_lang_clean_runs := CASE WHEN v_lang = 'c' THEN v_clean_runs ELSE 0 END;
+    ELSE
+      v_lang_clean_runs := COALESCE((v_clean_runs_by_lang ->> v_lang)::INT, 0);
+    END IF;
+
     UPDATE public.user_stats
     SET
-      total_runs     = GREATEST(0, v_total_runs - v_lang_runs),
-      runs_by_lang   = jsonb_set(v_runs_by_lang, ARRAY[v_lang], '0'::jsonb, TRUE),
-      time_spent     = 0,
-      current_streak = 0
+      total_runs         = GREATEST(0, v_total_runs - v_lang_runs),
+      clean_runs         = GREATEST(0, v_clean_runs - v_lang_clean_runs),
+      runs_by_lang       = jsonb_set(v_runs_by_lang, ARRAY[v_lang], '0'::jsonb, TRUE),
+      clean_runs_by_lang = jsonb_set(v_clean_runs_by_lang, ARRAY[v_lang], '0'::jsonb, TRUE),
+      time_spent         = 0,
+      current_streak     = 0
     WHERE id = v_user_id;
   END IF;
+
+  DELETE FROM public.user_daily_runs
+  WHERE user_id = v_user_id
+    AND language = v_lang;
 
   UPDATE public.user_analytics
   SET last_activity_date = NULL
@@ -387,6 +482,24 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.reset_user_analytics(TEXT) TO authenticated;
+
+
+-- ──────────────────────────────────────────────────────────────────────────
+-- FIX 7 │ Sync display_name and avatar_url from auth.users (Bug 5)
+-- ──────────────────────────────────────────────────────────────────────────
+UPDATE public.user_analytics ua
+SET
+  display_name = COALESCE(
+    NULLIF(ua.display_name, ''),
+    NULLIF(TRIM(COALESCE(u.raw_user_meta_data->>'full_name', u.raw_user_meta_data->>'name', u.raw_user_meta_data->>'user_name', '')), '')
+  ),
+  avatar_url = COALESCE(
+    NULLIF(ua.avatar_url, ''),
+    NULLIF(TRIM(COALESCE(u.raw_user_meta_data->>'avatar_url', u.raw_user_meta_data->>'picture', '')), '')
+  )
+FROM auth.users u
+WHERE ua.id = u.id
+  AND (NULLIF(ua.display_name, '') IS NULL OR NULLIF(ua.avatar_url, '') IS NULL);
 
 
 -- ──────────────────────────────────────────────────────────────────────────

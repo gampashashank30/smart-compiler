@@ -55,6 +55,7 @@ try {
 // Shared module avoids circular dependency with index.js.
 const { WS_TICKETS } = require('./ws-tickets');
 const { resolveActivityDate } = require('./date-utils');
+const { recordUserRun: recordSharedUserRun } = require('./leaderboard-cache');
 
 const execFileAsync = promisify(execFile);
 
@@ -66,27 +67,16 @@ const SUPABASE_SVC_KEY = process.env.SUPABASE_SERVICE_KEY || '';
 const SUPABASE_ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY || '';
 
 function recordWsRun(userId, userEmail, language = 'c', isCleanRun = false, localDate = null) {
-  if (!SUPABASE_URL || !userId || userId === 'local-dev-user') return;
-  const bearerKey = SUPABASE_SVC_KEY || SUPABASE_ANON_KEY;
-  if (!bearerKey) return;
-  const today = resolveActivityDate(localDate);
-  const lang = ['c', 'java', 'python'].includes((language || '').toLowerCase())
-    ? language.toLowerCase() : 'c';
-  fetch(`${SUPABASE_URL}/rest/v1/rpc/record_user_run`, {
-    method:  'POST',
-    headers: {
-      'Authorization': `Bearer ${bearerKey}`,
-      'apikey':        bearerKey,
-      'Content-Type':  'application/json',
-    },
-    body: JSON.stringify({
-      p_user_id:      userId,
-      p_user_email:   userEmail || '',
-      p_local_date:   today,
-      p_language:     lang,
-      p_is_clean_run: !!isCleanRun,
-    }),
-  }).catch(err => console.error('[ws-executor] recordWsRun failed:', err.message));
+  recordSharedUserRun({
+    supabaseUrl: SUPABASE_URL,
+    bearerKey: SUPABASE_SVC_KEY || SUPABASE_ANON_KEY,
+    userId,
+    userEmail,
+    language,
+    isCleanRun,
+    localDate,
+    logPrefix: '[ws-executor]',
+  });
 }
 
 function safeKillPty(proc) {

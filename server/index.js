@@ -13,15 +13,15 @@
  *   - Requests beyond queue capacity get a 503
  */
 
-const http           = require('http');
-const path           = require('path');
-const fs             = require('fs');
+const http = require('http');
+const path = require('path');
+const fs = require('fs');
 const { randomUUID } = require('crypto');
 
 // Load root .env for local dev (no-op on Render where env vars come from the dashboard)
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
-const express        = require('express');
+const express = require('express');
 
 // Guard against unhandled node-pty worker exceptions taking down the server
 process.on('uncaughtException', (err) => {
@@ -30,14 +30,18 @@ process.on('uncaughtException', (err) => {
 process.on('unhandledRejection', (reason) => {
   console.warn('[server] Suppressed unhandledRejection:', reason?.message || reason);
 });
-const helmet         = require('helmet');
-const rateLimit      = require('express-rate-limit');
-const cors           = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const cors = require('cors');
 const { execute, checkCSyntax, isDockerReady, resetDockerCache } = require('./executor');
 const { attachWebSocketServer } = require('./ws-executor');
 // ISSUE 7 FIX: Shared ticket store — no circular dependency
 const { WS_TICKETS } = require('./ws-tickets');
-const { resolveActivityDate } = require('./date-utils');
+const {
+  leaderboardCache,
+  invalidateLeaderboardCache,
+  recordUserRun: recordSharedUserRun,
+} = require('./leaderboard-cache');
 
 // ── p-queue: ESM-only package, so we load it dynamically ────────────────────
 let queue;
@@ -47,18 +51,18 @@ let queue;
 })();
 
 // ── Config ───────────────────────────────────────────────────────────────────
-const PORT           = process.env.PORT   || 3001;
+const PORT = process.env.PORT || 3001;
 const MAX_CODE_BYTES = 100_000;
 const MAX_STDIN_BYTES = 10_000;
 const QUEUE_MAX_SIZE = 200;
 
 // Supabase config for JWT verification — MUST be set as environment variables on Render.
 // Never hardcode these values here; they are baked into the deployed Docker image via build args.
-const SUPABASE_URL         = process.env.VITE_SUPABASE_URL      || '';
-const SUPABASE_ANON_KEY    = process.env.VITE_SUPABASE_ANON_KEY || '';
+const SUPABASE_URL = process.env.VITE_SUPABASE_URL || '';
+const SUPABASE_ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY || '';
 // Service role key bypasses RLS — only used server-side, NEVER sent to the frontend
 // ISSUE 9 FIX: standardized to SUPABASE_SERVICE_KEY (was SUPABASE_SERVICE_KEY, .env.example had SUPABASE_SECRET_KEY)
-const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY   || '';
+const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || '';
 
 // Crash fast at startup if critical env vars are missing (rather than silently using bad values)
 if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
@@ -174,29 +178,16 @@ async function verifySupabaseToken(token) {
  * @param {boolean} isCleanRun - true if exit code was 0 (no compile/runtime errors)
  */
 function recordUserRun(userId, userEmail, language = 'c', isCleanRun = false, localDate = null) {
-  if (!SUPABASE_URL || !userId) return;
-  const bearerKey = SUPABASE_SERVICE_KEY || SUPABASE_ANON_KEY;
-  const today = resolveActivityDate(localDate);
-  const lang = ['c', 'java', 'python'].includes((language || '').toLowerCase())
-    ? language.toLowerCase() : 'c';
-  fetch(
-    `${SUPABASE_URL}/rest/v1/rpc/record_user_run`,
-    {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${bearerKey}`,
-        'apikey':        bearerKey,
-        'Content-Type':  'application/json',
-      },
-      body: JSON.stringify({
-        p_user_id:      userId,
-        p_user_email:   userEmail || '',
-        p_local_date:   today,
-        p_language:     lang,
-        p_is_clean_run: !!isCleanRun,
-      }),
-    }
-  ).catch(err => console.error('[recordUserRun] Failed to record run:', err.message));
+  recordSharedUserRun({
+    supabaseUrl: SUPABASE_URL,
+    bearerKey: SUPABASE_SERVICE_KEY || SUPABASE_ANON_KEY,
+    userId,
+    userEmail,
+    language,
+    isCleanRun,
+    localDate,
+    logPrefix: '[recordUserRun]',
+  });
 }
 
 // ── Express app ──────────────────────────────────────────────────────────────
@@ -217,12 +208,12 @@ app.set('trust proxy', 1);
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
-      defaultSrc:     ["'self'"],
-      scriptSrc:      ["'self'", "'unsafe-inline'", "'unsafe-eval'", "https://cdn.jsdelivr.net", "https://cdnjs.cloudflare.com", "https://*.google.com"],
-      styleSrc:       ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://cdn.jsdelivr.net"],
-      fontSrc:        ["'self'", "https://fonts.gstatic.com", "https://cdn.jsdelivr.net"],
-      imgSrc:         ["'self'", "data:", "blob:", "https:"],
-      connectSrc:     [
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", "https://cdn.jsdelivr.net", "https://cdnjs.cloudflare.com", "https://*.google.com"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://cdn.jsdelivr.net"],
+      fontSrc: ["'self'", "https://fonts.gstatic.com", "https://cdn.jsdelivr.net"],
+      imgSrc: ["'self'", "data:", "blob:", "https:"],
+      connectSrc: [
         "'self'",
         // Supabase — auth, DB, storage
         SUPABASE_URL || 'https://*.supabase.co',
@@ -234,10 +225,10 @@ app.use(helmet({
         "wss://smartcompiler.maadiotsolutions.co.in",
         "ws://smartcompiler.maadiotsolutions.co.in",
       ],
-      frameSrc:       ["'self'", "https:"],
-      objectSrc:      ["'none'"],
-      baseUri:        ["'self'"],
-      formAction:     ["'self'"],
+      frameSrc: ["'self'", "https:"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
       upgradeInsecureRequests: [],
     },
   },
@@ -294,37 +285,37 @@ app.use(cors({
 // ── Rate limiters ─────────────────────────────────────────────────────────────
 // General API limiter — applied to all /api/* routes
 const apiLimiter = rateLimit({
-  windowMs:        60 * 1000,
-  max:             60,
+  windowMs: 60 * 1000,
+  max: 60,
   standardHeaders: true,
-  legacyHeaders:   false,
+  legacyHeaders: false,
   message: { error: 'Too many requests', message: 'Please wait a minute.' },
 });
 
 // Stricter limiter for the compile endpoint (spins up Docker containers)
 const compileLimiter = rateLimit({
-  windowMs:        60 * 1000,
-  max:             30,
+  windowMs: 60 * 1000,
+  max: 30,
   standardHeaders: true,
-  legacyHeaders:   false,
+  legacyHeaders: false,
   message: { error: 'Too many requests', message: 'Please wait a minute.' },
 });
 
 // Very strict limiter for the AI endpoint (costs real money per call)
 const aiLimiter = rateLimit({
-  windowMs:        60 * 1000,
-  max:             20,
+  windowMs: 60 * 1000,
+  max: 20,
   standardHeaders: true,
-  legacyHeaders:   false,
+  legacyHeaders: false,
   message: { error: 'Too many AI requests', message: 'Please wait a minute before trying again.' },
 });
 
 // Admin endpoints — moderate limit to support dashboard refreshes and quota edits
 const adminLimiter = rateLimit({
-  windowMs:        60 * 1000,
-  max:             45,
+  windowMs: 60 * 1000,
+  max: 45,
   standardHeaders: true,
-  legacyHeaders:   false,
+  legacyHeaders: false,
   message: { error: 'Too many admin requests' },
 });
 
@@ -338,7 +329,7 @@ app.use('/api/', apiLimiter);
 app.post('/api/ai', aiLimiter, async (req, res) => {
   // ── 1. Origin check ──────────────────────────────────────────────────────
   const origin = req.headers.origin || '';
-  const isAllowedOrigin = !origin 
+  const isAllowedOrigin = !origin
     || ALLOWED_ORIGINS.some(o => origin === o);
   if (!isAllowedOrigin) {
     console.warn(`[/api/ai] Blocked request from disallowed origin: ${origin}`);
@@ -376,7 +367,7 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
   // log a warning — quota enforcement will then depend on correct RLS.
   let currentTokens = 0;
   let tokenLimit = 15000;
-  const quotaKey    = SUPABASE_SERVICE_KEY || SUPABASE_ANON_KEY;
+  const quotaKey = SUPABASE_SERVICE_KEY || SUPABASE_ANON_KEY;
   const quotaBearer = SUPABASE_SERVICE_KEY || token;
   if (!SUPABASE_SERVICE_KEY) {
     console.warn('[/api/ai] SUPABASE_SERVICE_KEY is not set — token quota check is using anon key. ' +
@@ -388,14 +379,14 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
       {
         headers: {
           'Authorization': `Bearer ${quotaBearer}`,
-          'apikey':        quotaKey,
+          'apikey': quotaKey,
         },
       }
     );
     if (analyticsRes.ok) {
       const rows = await analyticsRes.json();
       currentTokens = rows[0]?.ai_tokens_used ?? 0;
-      tokenLimit    = rows[0]?.token_limit    ?? 15000;
+      tokenLimit = rows[0]?.token_limit ?? 15000;
     } else {
       const errText = await analyticsRes.text();
       console.error('[/api/ai] Token quota fetch returned non-OK:', analyticsRes.status, errText);
@@ -429,7 +420,7 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
 
   // OpenRouter endpoint
   const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
-  const DEFAULT_MODEL      = 'meta-llama/llama-3.3-70b-instruct';
+  const DEFAULT_MODEL = 'meta-llama/llama-3.3-70b-instruct';
 
   // Allowlist of selectable models + alias mappings
   const MODEL_ALIASES = {
@@ -478,8 +469,8 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
   // Prompt-injection / system-prompt-extraction guard for chat & tutor interactions
   const sanitizedHistory = Array.isArray(reqMessages)
     ? reqMessages
-        .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
-        .map(m => ({ role: m.role, content: m.content }))
+      .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+      .map(m => ({ role: m.role, content: m.content }))
     : [];
 
   const isPromptExtractionAttempt = (text) => {
@@ -523,9 +514,9 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
     const chatMessages = sanitizedHistory.length > 0
       ? [{ role: 'system', content: guardedSystemPrompt }, ...sanitizedHistory]
       : [
-          { role: 'system', content: guardedSystemPrompt },
-          { role: 'user',   content: effectiveUserMessage },
-        ];
+        { role: 'system', content: guardedSystemPrompt },
+        { role: 'user', content: effectiveUserMessage },
+      ];
 
     const payload = {
       model: modelToUse,
@@ -536,12 +527,12 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
     };
 
     const response = await fetch(OPENROUTER_API_URL, {
-      method:  'POST',
+      method: 'POST',
       headers: {
-        'Content-Type':  'application/json',
+        'Content-Type': 'application/json',
         'Authorization': `Bearer ${apiKey}`,
-        'HTTP-Referer':  'https://smartcompiler.maadiotsolutions.co.in',
-        'X-Title':       'Smart Compiler',
+        'HTTP-Referer': 'https://smartcompiler.maadiotsolutions.co.in',
+        'X-Title': 'Smart Compiler',
       },
       body: JSON.stringify(payload),
     });
@@ -586,9 +577,9 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
           method: 'PATCH',
           headers: {
             'Authorization': `Bearer ${quotaBearer}`,
-            'apikey':        quotaKey,
-            'Content-Type':  'application/json',
-            'Prefer':        'return=minimal',
+            'apikey': quotaKey,
+            'Content-Type': 'application/json',
+            'Prefer': 'return=minimal',
           },
           body: JSON.stringify({ ai_tokens_used: newTotal }),
         }
@@ -633,7 +624,7 @@ app.get('/api/admin/is-admin', adminLimiter, async (req, res) => {
 app.get('/api/admin/analytics', adminLimiter, async (req, res) => {
   // 1. Origin check
   const origin = req.headers.origin || '';
-  const isAllowedOrigin = !origin 
+  const isAllowedOrigin = !origin
     || ALLOWED_ORIGINS.some(o => origin === o);
   if (!isAllowedOrigin) {
     return res.status(403).json({ error: 'Forbidden' });
@@ -670,10 +661,10 @@ app.get('/api/admin/analytics', adminLimiter, async (req, res) => {
         {
           headers: {
             'Authorization': `Bearer ${bearerToken}`,
-            'apikey':        apiKey,
-            'Content-Type':  'application/json',
-            'Range-Unit':    'items',
-            'Range':         `${start}-${end}`,
+            'apikey': apiKey,
+            'Content-Type': 'application/json',
+            'Range-Unit': 'items',
+            'Range': `${start}-${end}`,
           },
         }
       );
@@ -750,8 +741,8 @@ app.patch('/api/admin/set-token-limit', adminLimiter, async (req, res) => {
       {
         headers: {
           'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
-          'apikey':        SUPABASE_SERVICE_KEY,
-          'Content-Type':  'application/json',
+          'apikey': SUPABASE_SERVICE_KEY,
+          'Content-Type': 'application/json',
         },
       }
     );
@@ -780,9 +771,9 @@ app.patch('/api/admin/set-token-limit', adminLimiter, async (req, res) => {
         method: 'PATCH',
         headers: {
           'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
-          'apikey':        SUPABASE_SERVICE_KEY,
-          'Content-Type':  'application/json',
-          'Prefer':        'return=representation',
+          'apikey': SUPABASE_SERVICE_KEY,
+          'Content-Type': 'application/json',
+          'Prefer': 'return=representation',
         },
         body: JSON.stringify({ token_limit: newLimit }),
       }
@@ -826,12 +817,12 @@ app.get('/api/health', apiLimiter, async (req, res) => {
   // Full diagnostics for admins only
   const docker = await isDockerReady();
   return res.json({
-    ok:       true,
+    ok: true,
     docker,
     localGcc: false, // permanently disabled — unsandboxed execution not permitted
-    engine:   docker ? 'docker' : 'wandbox',
-    queue:    queue ? { size: queue.size, pending: queue.pending } : null,
-    uptime:   Math.round(process.uptime()),
+    engine: docker ? 'docker' : 'wandbox',
+    queue: queue ? { size: queue.size, pending: queue.pending } : null,
+    uptime: Math.round(process.uptime()),
   });
 });
 
@@ -854,7 +845,7 @@ app.post('/api/ws-ticket', apiLimiter, async (req, res) => {
   }
   if (!user?.id) return res.status(401).json({ error: 'Invalid or expired session' });
 
-  const ticketId  = randomUUID();
+  const ticketId = randomUUID();
   const expiresAt = Date.now() + 30_000; // 30 seconds
   WS_TICKETS.set(ticketId, { userId: user.id, userEmail: user.email, expiresAt });
 
@@ -867,15 +858,15 @@ app.post('/api/ws-ticket', apiLimiter, async (req, res) => {
 //   language  : 'all' | 'c' | 'java' | 'python'  (default: 'all')
 //   timeframe : 'weekly' | 'alltime'              (default: 'weekly')
 // Caches result for 60 seconds to reduce DB load.
-const _lbCache = new Map(); // key → { data, expiresAt }
 app.get('/api/leaderboard', async (req, res) => {
-  const language  = ['all','c','java','python'].includes(req.query.language)
+  const language = ['all', 'c', 'java', 'python'].includes(req.query.language)
     ? req.query.language : 'all';
-  const timeframe = ['weekly','alltime'].includes(req.query.timeframe)
+  const timeframe = ['weekly', 'alltime'].includes(req.query.timeframe)
     ? req.query.timeframe : 'weekly';
+  const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
 
   const cacheKey = `${language}:${timeframe}`;
-  const cached   = _lbCache.get(cacheKey);
+  const cached = !forceRefresh ? leaderboardCache.get(cacheKey) : null;
   if (cached && cached.expiresAt > Date.now()) {
     return res.json({ data: cached.data, cached: true });
   }
@@ -886,14 +877,14 @@ app.get('/api/leaderboard', async (req, res) => {
 
   try {
     const bearerKey = SUPABASE_SERVICE_KEY || SUPABASE_ANON_KEY;
-    const response  = await fetch(
+    const response = await fetch(
       `${SUPABASE_URL}/rest/v1/rpc/get_leaderboard`,
       {
-        method:  'POST',
+        method: 'POST',
         headers: {
           'Authorization': `Bearer ${bearerKey}`,
-          'apikey':        bearerKey,
-          'Content-Type':  'application/json',
+          'apikey': bearerKey,
+          'Content-Type': 'application/json',
         },
         body: JSON.stringify({ p_language: language, p_timeframe: timeframe }),
       }
@@ -912,7 +903,7 @@ app.get('/api/leaderboard', async (req, res) => {
     }
 
     const data = await response.json();
-    _lbCache.set(cacheKey, { data, expiresAt: Date.now() + 60_000 });
+    leaderboardCache.set(cacheKey, { data, expiresAt: Date.now() + 60_000 });
     return res.json({ data, cached: false });
   } catch (err) {
     console.error('[/api/leaderboard] Unexpected error:', err.message);
@@ -949,12 +940,12 @@ app.post('/api/analytics/reset', apiLimiter, async (req, res) => {
 
   try {
     const statsRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/user_stats?id=eq.${supabaseUser.id}&select=total_runs,runs_by_lang`,
+      `${SUPABASE_URL}/rest/v1/user_stats?id=eq.${supabaseUser.id}&select=total_runs,clean_runs,runs_by_lang,clean_runs_by_lang`,
       {
         headers: {
           'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
-          'apikey':        SUPABASE_SERVICE_KEY,
-          'Content-Type':  'application/json',
+          'apikey': SUPABASE_SERVICE_KEY,
+          'Content-Type': 'application/json',
         },
       }
     );
@@ -976,20 +967,32 @@ app.post('/api/analytics/reset', apiLimiter, async (req, res) => {
     prevMap[lang] = 0;
     const newTotalRuns = Math.max(0, Number(row?.total_runs || 0) - langRuns);
 
+    const prevCleanMap = (row?.clean_runs_by_lang && typeof row.clean_runs_by_lang === 'object')
+      ? { ...row.clean_runs_by_lang }
+      : {};
+    const hasCleanEntries = Object.keys(prevCleanMap).length > 0;
+    const langCleanRuns = hasCleanEntries
+      ? Number(prevCleanMap[lang] || 0)
+      : (lang === 'c' ? Number(row?.clean_runs || 0) : 0);
+    prevCleanMap[lang] = 0;
+    const newCleanRuns = Math.max(0, Number(row?.clean_runs || 0) - langCleanRuns);
+
     const patchStatsRes = await fetch(
       `${SUPABASE_URL}/rest/v1/user_stats?id=eq.${supabaseUser.id}`,
       {
         method: 'PATCH',
         headers: {
           'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
-          'apikey':        SUPABASE_SERVICE_KEY,
-          'Content-Type':  'application/json',
-          'Prefer':        'return=minimal',
+          'apikey': SUPABASE_SERVICE_KEY,
+          'Content-Type': 'application/json',
+          'Prefer': 'return=minimal',
         },
         body: JSON.stringify({
-          total_runs:     newTotalRuns,
-          runs_by_lang:   prevMap,
-          time_spent:     0,
+          total_runs: newTotalRuns,
+          clean_runs: newCleanRuns,
+          runs_by_lang: prevMap,
+          clean_runs_by_lang: prevCleanMap,
+          time_spent: 0,
           current_streak: 0,
         }),
       }
@@ -1000,15 +1003,27 @@ app.post('/api/analytics/reset', apiLimiter, async (req, res) => {
       return res.status(502).json({ error: 'Database error' });
     }
 
+    // Also remove this language's rows from user_daily_runs so weekly leaderboard stays accurate
+    fetch(
+      `${SUPABASE_URL}/rest/v1/user_daily_runs?user_id=eq.${supabaseUser.id}&language=eq.${lang}`,
+      {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
+          'apikey': SUPABASE_SERVICE_KEY,
+        },
+      }
+    ).catch(err => console.warn('[/api/analytics/reset] user_daily_runs delete skipped:', err.message));
+
     const patchAnalyticsRes = await fetch(
       `${SUPABASE_URL}/rest/v1/user_analytics?id=eq.${supabaseUser.id}`,
       {
         method: 'PATCH',
         headers: {
           'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
-          'apikey':        SUPABASE_SERVICE_KEY,
-          'Content-Type':  'application/json',
-          'Prefer':        'return=minimal',
+          'apikey': SUPABASE_SERVICE_KEY,
+          'Content-Type': 'application/json',
+          'Prefer': 'return=minimal',
         },
         body: JSON.stringify({ last_activity_date: null }),
       }
@@ -1018,7 +1033,7 @@ app.post('/api/analytics/reset', apiLimiter, async (req, res) => {
       console.error('[/api/analytics/reset] user_analytics update error:', errText);
     }
 
-    _lbCache.clear();
+    invalidateLeaderboardCache();
     return res.json({
       success: true,
       language: lang,
@@ -1068,7 +1083,7 @@ app.post('/api/compile', compileLimiter, async (req, res) => {
 
   if (queue && queue.size >= QUEUE_MAX_SIZE) {
     return res.status(503).json({
-      error:   'Server is busy',
+      error: 'Server is busy',
       message: 'Too many programs queued. Please try again.',
     });
   }

@@ -147,6 +147,75 @@ function PodPlaceholder({ pos }) {
   );
 }
 
+/* ── Skeleton loading UI (mirrors podium + rankings layout) ──────────────── */
+function LeaderboardSkeleton() {
+  const podSlots = [
+    { pos: 1, size: 52, pedestalCls: styles.pedestalSilver, cardCls: styles.podCardSilver },
+    { pos: 0, size: 64, pedestalCls: styles.pedestalGold,   cardCls: styles.podCardGold },
+    { pos: 2, size: 48, pedestalCls: styles.pedestalBronze, cardCls: styles.podCardBronze },
+  ];
+
+  return (
+    <div className={styles.mainLayout} aria-busy="true" aria-label="Loading leaderboard">
+      {/* LEFT: Podium skeleton */}
+      <div className={styles.podiumPanel}>
+        <div className={`${styles.skelBlock} ${styles.skelPodiumTitle}`} />
+        <div className={styles.podium}>
+          {podSlots.map(({ pos, size, pedestalCls, cardCls }) => (
+            <div key={pos} className={`${styles.podCard} ${cardCls}`}>
+              <div className={pos === 0 ? styles.crownWrap : styles.crownPlaceholder}>
+                {pos === 0 && <div className={`${styles.skelBlock} ${styles.skelCrown}`} />}
+              </div>
+              <div className={`${styles.skelBlock} ${styles.skelCircle}`} style={{ width: size, height: size }} />
+              <div className={`${styles.skelBlock} ${styles.skelChip}`} />
+              <div className={`${styles.skelBlock} ${styles.skelPodName}`} />
+              <div className={`${styles.skelBlock} ${styles.skelPodStreak}`} />
+              <div className={`${styles.pedestal} ${pedestalCls} ${styles.skelPedestal}`} />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* RIGHT: Rankings table skeleton */}
+      <div className={styles.rankPanel}>
+        <div className={styles.rankPanelHeader}>
+          <div className={`${styles.skelBlock} ${styles.skelHeaderLabel}`} />
+          <div className={`${styles.skelBlock} ${styles.skelHeaderTag}`} />
+        </div>
+
+        <div className={styles.tableHead}>
+          <span>#</span>
+          <span>Student</span>
+          <span>Score</span>
+          <span>Streak</span>
+          <span>Languages</span>
+        </div>
+
+        <div className={styles.rowsScroll}>
+          {Array.from({ length: 7 }).map((_, i) => (
+            <div key={i} className={styles.tableRow}>
+              <div className={`${styles.skelBlock} ${styles.skelRank}`} />
+              <div className={styles.userCol}>
+                <div className={`${styles.skelBlock} ${styles.skelCircle}`} style={{ width: 36, height: 36 }} />
+                <div className={`${styles.skelBlock} ${styles.skelUserName}`} style={{ width: `${55 + ((i * 17) % 30)}%` }} />
+              </div>
+              <div className={styles.scoreCol}>
+                <div className={`${styles.skelBlock} ${styles.skelScore}`} />
+                <div className={`${styles.skelBlock} ${styles.skelScoreSub}`} />
+              </div>
+              <div className={`${styles.skelBlock} ${styles.skelStreak}`} />
+              <div className={styles.badgesCol}>
+                <div className={`${styles.skelBlock} ${styles.skelBadge}`} />
+                {i % 2 === 0 && <div className={`${styles.skelBlock} ${styles.skelBadge}`} style={{ width: 44 }} />}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ── Main panel ───────────────────────────────────────────────────────────── */
 export default function LeaderboardPanel({ onClose, currentUser }) {
   const [language,  setLanguage]  = useState('all');
@@ -158,11 +227,12 @@ export default function LeaderboardPanel({ onClose, currentUser }) {
   const myId        = currentUser?.id || null;
   const myAvatarUrl = currentUser?.user_metadata?.avatar_url || null;
 
-  const fetchLeaderboard = useCallback(async () => {
+  const fetchLeaderboard = useCallback(async (forceRefresh = false) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/leaderboard?language=${language}&timeframe=${timeframe}`);
+      const qs = `language=${language}&timeframe=${timeframe}${forceRefresh ? '&refresh=1' : ''}`;
+      const res = await fetch(`/api/leaderboard?${qs}`);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.detail || body.error || `Error ${res.status}`);
@@ -177,7 +247,7 @@ export default function LeaderboardPanel({ onClose, currentUser }) {
     }
   }, [language, timeframe]);
 
-  useEffect(() => { fetchLeaderboard(); }, [fetchLeaderboard]);
+  useEffect(() => { fetchLeaderboard(false); }, [fetchLeaderboard]);
 
   useEffect(() => {
     const h = (e) => { if (e.key === 'Escape') onClose(); };
@@ -259,7 +329,7 @@ export default function LeaderboardPanel({ onClose, currentUser }) {
           </div>
 
           <div className={styles.topBarActions}>
-            <button className={styles.iconBtn} onClick={fetchLeaderboard} title="Refresh">
+            <button className={styles.iconBtn} onClick={() => fetchLeaderboard(true)} title="Refresh">
               <RefreshCw size={14} />
             </button>
             <button className={`${styles.iconBtn} ${styles.iconBtnClose}`} onClick={onClose} aria-label="Close">
@@ -288,10 +358,22 @@ export default function LeaderboardPanel({ onClose, currentUser }) {
 
         {/* ── Loading / Error states ── */}
         {loading && (
-          <div className={styles.stateBox}>
-            <div className={styles.spinner} />
-            <p className={styles.stateTitle}>Loading champions…</p>
-          </div>
+          <>
+            <LeaderboardSkeleton />
+            <div className={styles.stickyBar} aria-hidden="true">
+              <div className={styles.stickyLeft}>
+                <div className={`${styles.skelDarkBlock} ${styles.skelCircle}`} style={{ width: 28, height: 28 }} />
+                <div className={`${styles.skelDarkBlock}`} style={{ width: 32, height: 18, borderRadius: 6 }} />
+                <div className={`${styles.skelDarkBlock}`} style={{ width: 110, height: 14, borderRadius: 6 }} />
+                <div className={`${styles.skelDarkBlock}`} style={{ width: 72, height: 24, borderRadius: 20 }} />
+              </div>
+              <div className={styles.stickyDivider} />
+              <div className={styles.stickyOvertakeBox} style={{ flex: 1, minWidth: 160 }}>
+                <div className={`${styles.skelDarkBlock}`} style={{ width: 110, height: 10, borderRadius: 4 }} />
+                <div className={`${styles.skelDarkBlock}`} style={{ width: '65%', maxWidth: 260, height: 14, borderRadius: 6, marginTop: 4 }} />
+              </div>
+            </div>
+          </>
         )}
 
         {!loading && error && (
@@ -303,7 +385,7 @@ export default function LeaderboardPanel({ onClose, currentUser }) {
                 ? 'The database function is missing. Please run the SQL migration in Supabase.'
                 : error}
             </p>
-            <button className={styles.retryBtn} onClick={fetchLeaderboard}>Try Again</button>
+            <button className={styles.retryBtn} onClick={() => fetchLeaderboard(true)}>Try Again</button>
           </div>
         )}
 
