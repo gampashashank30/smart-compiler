@@ -4,8 +4,8 @@ import { getEffectiveStreak } from '../analytics.js';
 import styles from './AdminDashboard.module.css';
 
 const LANG_META = [
-  { key: 'c',      label: 'C',      short: 'C',  color: '#3b82f6', bg: '#eff6ff', border: '#bfdbfe' },
-  { key: 'java',   label: 'Java',   short: 'Ja', color: '#f97316', bg: '#fff7ed', border: '#fed7aa' },
+  { key: 'c', label: 'C', short: 'C', color: '#3b82f6', bg: '#eff6ff', border: '#bfdbfe' },
+  { key: 'java', label: 'Java', short: 'Ja', color: '#f97316', bg: '#fff7ed', border: '#fed7aa' },
   { key: 'python', label: 'Python', short: 'Py', color: '#10b981', bg: '#ecfdf5', border: '#a7f3d0' },
 ];
 
@@ -50,6 +50,9 @@ function formatAuditSummary(log) {
     const langLabel = (d.language || 'all') === 'all' ? 'All languages' : String(d.language).toUpperCase();
     return `Reset ${langLabel} analytics (prev ${Number(d.previous_total_runs || 0).toLocaleString()} runs)`;
   }
+  if (log.action === 'delete_user_account') {
+    return `Deleted account & login (prev ${Number(d.previous_total_runs || 0).toLocaleString()} runs, ${Number(d.previous_error_counts || 0).toLocaleString()} bugs)`;
+  }
   return log.action;
 }
 
@@ -66,17 +69,17 @@ function formatRelativeTime(iso) {
 
 function LanguageSplitSection({ users }) {
   const totals = {
-    c:      { runs: 0, clean: 0, bugs: 0, students: 0 },
-    java:   { runs: 0, clean: 0, bugs: 0, students: 0 },
+    c: { runs: 0, clean: 0, bugs: 0, students: 0 },
+    java: { runs: 0, clean: 0, bugs: 0, students: 0 },
     python: { runs: 0, clean: 0, bugs: 0, students: 0 },
   };
 
   for (const u of users) {
     const per = getUserLangStats(u);
     for (const { key } of LANG_META) {
-      totals[key].runs  += per[key].runs;
+      totals[key].runs += per[key].runs;
       totals[key].clean += per[key].clean;
-      totals[key].bugs  += per[key].bugs;
+      totals[key].bugs += per[key].bugs;
       if (per[key].runs > 0 || per[key].bugs > 0) totals[key].students += 1;
     }
   }
@@ -213,11 +216,11 @@ function UserDetailDrawer({
   onAnalyticsReset,
   onToast,
 }) {
-  const [limitInput, setLimitInput]     = useState(String(user.token_limit ?? 15000));
-  const [savingLimit, setSavingLimit]   = useState(false);
+  const [limitInput, setLimitInput] = useState(String(user.token_limit ?? 15000));
+  const [savingLimit, setSavingLimit] = useState(false);
   const [confirmTokens, setConfirmTokens] = useState(false);
   const [resettingTokens, setResettingTokens] = useState(false);
-  const [resetLang, setResetLang]       = useState('all');
+  const [resetLang, setResetLang] = useState('all');
   const [confirmReset, setConfirmReset] = useState(false);
   const [resettingStats, setResettingStats] = useState(false);
 
@@ -237,9 +240,9 @@ function UserDetailDrawer({
 
   const topPersonalErrors = (user.error_breakdown && typeof user.error_breakdown === 'object')
     ? Object.entries(user.error_breakdown)
-        .filter(([, cnt]) => Number(cnt) > 0)
-        .sort(([, a], [, b]) => b - a)
-        .slice(0, 5)
+      .filter(([, cnt]) => Number(cnt) > 0)
+      .sort(([, a], [, b]) => b - a)
+      .slice(0, 5)
     : [];
 
   const userLogs = auditLogs.filter(l => l.target_user_id === user.id).slice(0, 6);
@@ -347,7 +350,7 @@ function UserDetailDrawer({
             </div>
           </div>
           <button className={styles.closeBtn} onClick={onClose} aria-label="Close student details">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 2l12 12M14 2L2 14" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 2l12 12M14 2L2 14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
           </button>
         </div>
 
@@ -533,6 +536,91 @@ function UserDetailDrawer({
   );
 }
 
+function DeleteUserModal({ user, sessionToken, onClose, onDeleted, onToast }) {
+  const [confirmText, setConfirmText] = useState('');
+  const [deleting, setDeleting]       = useState(false);
+
+  const displayName = (user.display_name && user.display_name.trim())
+    || (user.email ? user.email.split('@')[0] : user.id);
+  const canDelete = confirmText.trim() === 'DELETE' && !deleting;
+
+  async function handleDelete() {
+    if (!canDelete) return;
+    setDeleting(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const freshToken = sessionData?.session?.access_token || sessionToken;
+      const res = await fetch(`/api/admin/users/${user.id}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${freshToken}` },
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `Failed (${res.status})`);
+      onDeleted(user.id, user.email || displayName);
+    } catch (err) {
+      onToast(err.message || 'Failed to delete user account', 'error');
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div className={styles.modalBackdrop} onClick={() => { if (!deleting) onClose(); }}>
+      <div
+        className={styles.deleteModal}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Delete account ${user.email || displayName}`}
+        onClick={e => e.stopPropagation()}
+      >
+        <div className={styles.deleteModalHeader}>
+          <div className={styles.deleteModalIcon} aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="3 6 5 6 21 6" />
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+              <path d="M10 11v6" />
+              <path d="M14 11v6" />
+              <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+            </svg>
+          </div>
+          <div>
+            <h3 className={styles.deleteModalTitle}>Delete Student Account?</h3>
+            <p className={styles.deleteModalSub}>
+              {displayName}{user.email ? ` · ${user.email}` : ''}
+            </p>
+          </div>
+        </div>
+
+        <div className={styles.deleteWarningBox}>
+          This permanently deletes the account&apos;s login and all runs, clean XP, mistakes, daily logs, and streaks. The student will have to create a new account to use Smart Compiler again.
+        </div>
+
+        <label className={styles.deleteConfirmLabel}>
+          Type <strong>DELETE</strong> to confirm permanent deletion:
+          <input
+            type="text"
+            className={styles.deleteConfirmInput}
+            placeholder="DELETE"
+            value={confirmText}
+            onChange={e => setConfirmText(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter' && canDelete) handleDelete(); }}
+            disabled={deleting}
+            autoFocus
+          />
+        </label>
+
+        <div className={styles.deleteModalActions}>
+          <button type="button" className={styles.drawerSecondaryBtn} onClick={onClose} disabled={deleting}>
+            Cancel
+          </button>
+          <button type="button" className={styles.deleteConfirmBtn} onClick={handleDelete} disabled={!canDelete}>
+            {deleting ? 'Deleting...' : 'Delete Account'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Donut chart using SVG — no external lib needed
 // `trueTotal` is the real platform-wide error count (matches the top card);
 // `data` contains the top-N slices; any remainder is shown as "Others".
@@ -709,6 +797,7 @@ export default function AdminDashboard({ onClose }) {
   const [summary, setSummary] = useState({ totalUsers: 0, totalRuns: 0, totalTokens: 0, totalErrors: 0 });
   const [errorBreakdown, setErrorBreakdown] = useState([]);
   const [selectedUserId, setSelectedUserId]   = useState(null);
+  const [deleteTarget, setDeleteTarget]       = useState(null);
   const [auditLogs, setAuditLogs]             = useState([]);
   const [auditTableMissing, setAuditTableMissing] = useState(false);
 
@@ -821,6 +910,15 @@ export default function AdminDashboard({ onClose }) {
     if (selectedUserId !== userId) setSelectedUserId(userId);
   }
 
+  function handleUserDeleted(userId, label) {
+    setDeleteTarget(null);
+    if (selectedUserId === userId) setSelectedUserId(null);
+    setUsers(prev => prev.filter(u => u.id !== userId));
+    addToast(`Deleted account ${label}`, 'success');
+    setRefreshing(true);
+    fetchDashboardData({ background: true });
+  }
+
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
     fetchDashboardData({ background: true });
@@ -829,12 +927,13 @@ export default function AdminDashboard({ onClose }) {
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key !== 'Escape') return;
-      if (selectedUserId) setSelectedUserId(null);
+      if (deleteTarget) setDeleteTarget(null);
+      else if (selectedUserId) setSelectedUserId(null);
       else onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedUserId, onClose]);
+  }, [deleteTarget, selectedUserId, onClose]);
 
   useEffect(() => {
     let cancelled = false;
@@ -877,7 +976,7 @@ export default function AdminDashboard({ onClose }) {
     if (search) {
       const q = search.toLowerCase();
       const matchEmail = (u.email || '').toLowerCase().includes(q);
-      const matchName  = (u.display_name || '').toLowerCase().includes(q);
+      const matchName = (u.display_name || '').toLowerCase().includes(q);
       if (!matchEmail && !matchName) return false;
     }
     return true;
@@ -1039,6 +1138,7 @@ export default function AdminDashboard({ onClose }) {
                       <th className={styles.th}>Token Limit <span className={styles.thHint}>editable</span></th>
                       <th className={styles.th}>Bugs</th>
                       <th className={styles.th}>Streak</th>
+                      <th className={styles.th}>Actions</th>
                     </tr></thead>
                     <tbody>
                       {filteredUsers.map((u) => {
@@ -1075,7 +1175,7 @@ export default function AdminDashboard({ onClose }) {
                             </td>
                             <td className={styles.td}>
                               <div className={styles.cellWithPills}>
-                                <span className={styles.pill} style={{background:'#f0f9ff',color:'#0284c7'}}>{(u.total_runs||0).toLocaleString()}</span>
+                                <span className={styles.pill} style={{ background: '#f0f9ff', color: '#0284c7' }}>{(u.total_runs || 0).toLocaleString()}</span>
                                 <span className={styles.rowLangPills}>
                                   {LANG_META.filter(l => langStats[l.key].runs > 0).map(l => (
                                     <span
@@ -1090,7 +1190,7 @@ export default function AdminDashboard({ onClose }) {
                                 </span>
                               </div>
                             </td>
-                            <td className={styles.td}><div className={styles.tokenCell}><span>{(u.ai_tokens_used||0).toLocaleString()}</span><div className={styles.tokenBar}><div className={styles.tokenBarFill} style={{width:`${tokenPct}%`,background:tokenPct>80?'#ef4444':tokenPct>50?'#f59e0b':'#10b981'}}/></div></div></td>
+                            <td className={styles.td}><div className={styles.tokenCell}><span>{(u.ai_tokens_used || 0).toLocaleString()}</span><div className={styles.tokenBar}><div className={styles.tokenBarFill} style={{ width: `${tokenPct}%`, background: tokenPct > 80 ? '#ef4444' : tokenPct > 50 ? '#f59e0b' : '#10b981' }} /></div></div></td>
                             <td className={styles.td} onClick={e => e.stopPropagation()}><TokenLimitCell user={u} sessionToken={sessionToken} onUpdate={handleTokenUpdate} /></td>
                             <td className={styles.td}>
                               <div className={styles.cellWithPills}>
@@ -1117,10 +1217,33 @@ export default function AdminDashboard({ onClose }) {
                                 🔥 {getEffectiveStreak(u.current_streak, u.last_activity_date)}
                               </span>
                             </td>
+                            <td className={styles.td} onClick={e => e.stopPropagation()}>
+                              {u.is_protected_admin ? (
+                                <span className={styles.protectedPill} title="Admin accounts cannot be deleted">
+                                  Protected
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className={styles.deleteRowBtn}
+                                  title="Delete account permanently"
+                                  aria-label={`Delete account ${u.email || u.id}`}
+                                  onClick={() => setDeleteTarget(u)}
+                                >
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                    <polyline points="3 6 5 6 21 6" />
+                                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                                    <path d="M10 11v6" />
+                                    <path d="M14 11v6" />
+                                    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                                  </svg>
+                                </button>
+                              )}
+                            </td>
                           </tr>
                         );
                       })}
-                      {filteredUsers.length === 0 && (<tr><td colSpan={8} className={styles.emptyRow}>{search ? `No users matching "${search}"` : 'No users found.'}</td></tr>)}
+                      {filteredUsers.length === 0 && (<tr><td colSpan={9} className={styles.emptyRow}>{search ? `No users matching "${search}"` : 'No users found.'}</td></tr>)}
                     </tbody>
                   </table>
                 </div>
@@ -1147,7 +1270,7 @@ export default function AdminDashboard({ onClose }) {
                 ) : (
                   <div className={styles.auditList}>
                     {auditLogs.map(log => {
-                      const isDanger = log.action === 'reset_user_analytics';
+                      const isDanger = log.action === 'reset_user_analytics' || log.action === 'delete_user_account';
                       const isWarn = log.action === 'reset_ai_tokens';
                       const badgeBg = isDanger ? '#fef2f2' : isWarn ? '#fffbeb' : '#f0f9ff';
                       const badgeColor = isDanger ? '#dc2626' : isWarn ? '#d97706' : '#0284c7';
@@ -1155,7 +1278,9 @@ export default function AdminDashboard({ onClose }) {
                         ? 'Quota Updated'
                         : log.action === 'reset_ai_tokens'
                           ? 'Tokens Reset'
-                          : 'Analytics Reset';
+                          : log.action === 'delete_user_account'
+                            ? 'Account Deleted'
+                            : 'Analytics Reset';
                       return (
                         <div key={log.id} className={styles.auditRow}>
                           <div className={styles.auditLeft}>
@@ -1189,6 +1314,16 @@ export default function AdminDashboard({ onClose }) {
             onQuotaSaved={handleTokenUpdate}
             onTokensReset={handleTokensReset}
             onAnalyticsReset={handleAnalyticsReset}
+            onToast={addToast}
+          />
+        )}
+        {deleteTarget && (
+          <DeleteUserModal
+            key={deleteTarget.id}
+            user={deleteTarget}
+            sessionToken={sessionToken}
+            onClose={() => setDeleteTarget(null)}
+            onDeleted={handleUserDeleted}
             onToast={addToast}
           />
         )}

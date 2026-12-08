@@ -812,6 +812,7 @@ app.get('/api/admin/analytics', adminLimiter, async (req, res) => {
         ...userRest,
         ...(stats || {}),
         bugs_by_lang: aggregatedBugs || fallbackErrMap || { c: 0, java: 0, python: 0 },
+        is_protected_admin: Boolean(r.email && ADMIN_EMAILS.includes(r.email.toLowerCase())),
       };
     });
 
@@ -1172,6 +1173,98 @@ app.get('/api/admin/audit-logs', adminLimiter, async (req, res) => {
     return res.json({ logs: Array.isArray(logs) ? logs : [], tableMissing: false });
   } catch (err) {
     console.error('[/api/admin/audit-logs] Error:', err.message);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── Admin: hard-delete a user account & all their data ────────────────────
+// DELETE /api/admin/users/:userId
+app.delete('/api/admin/users/:userId', adminLimiter, async (req, res) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+
+  const { userId } = req.params;
+  if (!userId || !UUID_RE.test(userId)) {
+    return res.status(400).json({ error: 'Valid userId (UUID) is required' });
+  }
+  if (userId === admin.user.id) {
+    return res.status(403).json({ error: 'You cannot delete your own admin account' });
+  }
+  if (!SUPABASE_SERVICE_KEY) {
+    return res.status(503).json({ error: 'SUPABASE_SERVICE_KEY not configured on server' });
+  }
+
+  const svcHeaders = {
+    'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
+    'apikey': SUPABASE_SERVICE_KEY,
+  };
+
+  try {
+    const [uaRes, statsRes, authRes] = await Promise.all([
+      fetch(`${SUPABASE_URL}/rest/v1/user_analytics?id=eq.${userId}&select=email,provider`, { headers: svcHeaders }),
+      fetch(`${SUPABASE_URL}/rest/v1/user_stats?id=eq.${userId}&select=total_runs,error_counts`, { headers: svcHeaders }),
+      fetch(`${SUPABASE_URL}/auth/v1/admin/users/${userId}`, { headers: svcHeaders }),
+    ]);
+
+    const uaRows = uaRes.ok ? await uaRes.json().catch(() => []) : [];
+    const statsRows = statsRes.ok ? await statsRes.json().catch(() => []) : [];
+    const authUser = authRes.ok ? await authRes.json().catch(() => null) : null;
+
+    const targetEmail = uaRows[0]?.email || authUser?.email || null;
+    if (targetEmail && ADMIN_EMAILS.includes(targetEmail.toLowerCase())) {
+      return res.status(403).json({ error: 'Admin accounts are protected and cannot be deleted' });
+    }
+
+    const targetProvider = uaRows[0]?.provider || authUser?.app_metadata?.provider || null;
+    const prevRuns = statsRows[0]?.total_runs ?? 0;
+    const prevBugs = statsRows[0]?.error_counts ?? 0;
+
+    // 1. Delete dependent app rows first
+    const tableDeletes = await Promise.all([
+      fetch(`${SUPABASE_URL}/rest/v1/user_daily_runs?user_id=eq.${userId}`, { method: 'DELETE', headers: svcHeaders }),
+      fetch(`${SUPABASE_URL}/rest/v1/bug_events?user_id=eq.${userId}`, { method: 'DELETE', headers: svcHeaders }),
+      fetch(`${SUPABASE_URL}/rest/v1/user_stats?id=eq.${userId}`, { method: 'DELETE', headers: svcHeaders }),
+      fetch(`${SUPABASE_URL}/rest/v1/user_analytics?id=eq.${userId}`, { method: 'DELETE', headers: svcHeaders }),
+    ]);
+    for (const delRes of tableDeletes) {
+      if (!delRes.ok && delRes.status !== 404) {
+        const errText = await delRes.text().catch(() => '');
+        console.error('[/api/admin/users/:userId] Row delete error:', delRes.status, errText);
+        return res.status(502).json({ error: 'Failed to delete user records' });
+      }
+    }
+
+    // 2. Hard-delete the Supabase Auth user so they must register again
+    const authDelRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${userId}`, {
+      method: 'DELETE',
+      headers: svcHeaders,
+    });
+    if (!authDelRes.ok && authDelRes.status !== 404) {
+      const errText = await authDelRes.text().catch(() => '');
+      console.error('[/api/admin/users/:userId] Auth delete error:', authDelRes.status, errText);
+      return res.status(502).json({ error: 'Failed to delete auth account' });
+    }
+
+    invalidateLeaderboardCache();
+
+    // 3. Log persistent audit entry (target_user_id null since auth row is gone)
+    await logAdminAction({
+      adminEmail: admin.user.email.toLowerCase(),
+      action: 'delete_user_account',
+      targetUserId: null,
+      targetEmail,
+      details: {
+        deleted_user_id: userId,
+        provider: targetProvider,
+        previous_total_runs: prevRuns,
+        previous_error_counts: prevBugs,
+      },
+    });
+
+    console.log(`[Admin] Deleted account userId=${userId} email=${targetEmail || 'unknown'} by=${admin.user.email}`);
+    return res.json({ success: true, userId, targetEmail });
+  } catch (err) {
+    console.error('[/api/admin/users/:userId] Error:', err.message);
     return res.status(500).json({ error: 'Internal server error' });
   }
 });
