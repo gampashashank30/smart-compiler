@@ -3,6 +3,536 @@ import { supabase } from '../supabaseClient.js';
 import { getEffectiveStreak } from '../analytics.js';
 import styles from './AdminDashboard.module.css';
 
+const LANG_META = [
+  { key: 'c',      label: 'C',      short: 'C',  color: '#3b82f6', bg: '#eff6ff', border: '#bfdbfe' },
+  { key: 'java',   label: 'Java',   short: 'Ja', color: '#f97316', bg: '#fff7ed', border: '#fed7aa' },
+  { key: 'python', label: 'Python', short: 'Py', color: '#10b981', bg: '#ecfdf5', border: '#a7f3d0' },
+];
+
+function getUserLangStats(user) {
+  const runsMap = (user.runs_by_lang && typeof user.runs_by_lang === 'object') ? user.runs_by_lang : {};
+  const hasRunsMap = LANG_META.some(l => Number(runsMap[l.key] || 0) > 0);
+  const cleanMap = (user.clean_runs_by_lang && typeof user.clean_runs_by_lang === 'object') ? user.clean_runs_by_lang : {};
+  const hasCleanMap = LANG_META.some(l => Number(cleanMap[l.key] || 0) > 0);
+  const bugsMap = (user.bugs_by_lang && typeof user.bugs_by_lang === 'object')
+    ? user.bugs_by_lang
+    : ((user.errors_by_lang && typeof user.errors_by_lang === 'object') ? user.errors_by_lang : {});
+  const hasBugsMap = LANG_META.some(l => Number(bugsMap[l.key] || 0) > 0);
+
+  const out = {};
+  for (const { key } of LANG_META) {
+    const runs = hasRunsMap
+      ? Number(runsMap[key] || 0)
+      : (key === 'c' ? Number(user.total_runs || 0) : 0);
+    const clean = hasCleanMap
+      ? Number(cleanMap[key] || 0)
+      : (key === 'c' ? Number(user.clean_runs || 0) : 0);
+    const bugs = hasBugsMap
+      ? Number(bugsMap[key] || 0)
+      : (key === 'c' ? Number(user.error_counts || 0) : 0);
+    out[key] = { runs, clean, bugs };
+  }
+  return out;
+}
+
+function formatAuditSummary(log) {
+  const d = (log.details && typeof log.details === 'object') ? log.details : {};
+  if (log.action === 'set_token_limit') {
+    const prev = d.previous_limit != null ? Number(d.previous_limit).toLocaleString() : '—';
+    const next = d.new_limit != null ? Number(d.new_limit).toLocaleString() : '—';
+    return `Token limit ${prev} → ${next}`;
+  }
+  if (log.action === 'reset_ai_tokens') {
+    const prev = d.previous_tokens_used != null ? Number(d.previous_tokens_used).toLocaleString() : '0';
+    return `Reset AI tokens used (${prev} → 0)`;
+  }
+  if (log.action === 'reset_user_analytics') {
+    const langLabel = (d.language || 'all') === 'all' ? 'All languages' : String(d.language).toUpperCase();
+    return `Reset ${langLabel} analytics (prev ${Number(d.previous_total_runs || 0).toLocaleString()} runs)`;
+  }
+  return log.action;
+}
+
+function formatRelativeTime(iso) {
+  if (!iso) return '—';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return String(iso).slice(0, 10);
+  const diffSec = Math.floor((Date.now() - dt.getTime()) / 1000);
+  if (diffSec < 60) return 'Just now';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function LanguageSplitSection({ users }) {
+  const totals = {
+    c:      { runs: 0, clean: 0, bugs: 0, students: 0 },
+    java:   { runs: 0, clean: 0, bugs: 0, students: 0 },
+    python: { runs: 0, clean: 0, bugs: 0, students: 0 },
+  };
+
+  for (const u of users) {
+    const per = getUserLangStats(u);
+    for (const { key } of LANG_META) {
+      totals[key].runs  += per[key].runs;
+      totals[key].clean += per[key].clean;
+      totals[key].bugs  += per[key].bugs;
+      if (per[key].runs > 0 || per[key].bugs > 0) totals[key].students += 1;
+    }
+  }
+
+  const grandRuns = LANG_META.reduce((s, l) => s + totals[l.key].runs, 0);
+  const grandBugs = LANG_META.reduce((s, l) => s + totals[l.key].bugs, 0);
+
+  return (
+    <section className={styles.section}>
+      <div className={styles.sectionHeader}>
+        <div>
+          <h3 className={styles.sectionTitle}>Language Breakdown</h3>
+          <span className={styles.sectionSub}>
+            Live distribution across C, Java, and Python sessions ({grandRuns.toLocaleString()} runs · {grandBugs.toLocaleString()} mistakes)
+          </span>
+        </div>
+      </div>
+
+      <div className={styles.langSplitCard}>
+        <div className={styles.langSplitBarWrap}>
+          <div className={styles.langSegmentedBar} role="img" aria-label="Language compilation share">
+            {grandRuns > 0 ? (
+              LANG_META.map(l => {
+                const runs = totals[l.key].runs;
+                if (runs <= 0) return null;
+                const pct = (runs / grandRuns) * 100;
+                return (
+                  <div
+                    key={l.key}
+                    className={styles.langSegment}
+                    style={{ width: `${pct}%`, background: l.color }}
+                    title={`${l.label}: ${runs.toLocaleString()} runs (${pct.toFixed(1)}%)`}
+                  />
+                );
+              })
+            ) : (
+              <div className={styles.langSegment} style={{ width: '100%', background: '#e2e8f0' }} />
+            )}
+          </div>
+
+          <div className={styles.langLegendRow}>
+            <div className={styles.langLegendItems}>
+              {LANG_META.map(l => {
+                const runs = totals[l.key].runs;
+                const pct = grandRuns > 0 ? ((runs / grandRuns) * 100).toFixed(1) : '0.0';
+                return (
+                  <span key={l.key} className={styles.langLegendItem}>
+                    <span className={styles.langDot} style={{ background: l.color }} />
+                    <span>{l.label}</span>
+                    <span style={{ color: '#64748b', fontWeight: 500 }}>{pct}%</span>
+                  </span>
+                );
+              })}
+            </div>
+            <span>Clean rate &amp; mistakes tracked per language</span>
+          </div>
+        </div>
+
+        <div className={styles.langCardsGrid}>
+          {LANG_META.map(l => {
+            const st = totals[l.key];
+            const sharePct = grandRuns > 0 ? ((st.runs / grandRuns) * 100).toFixed(1) : '0.0';
+            const cleanPct = st.runs > 0 ? Math.min(100, Math.round((st.clean / st.runs) * 100)) : 0;
+            const bugSharePct = grandBugs > 0 ? ((st.bugs / grandBugs) * 100).toFixed(0) : '0';
+            return (
+              <div key={l.key} className={styles.langCard} style={{ borderTop: `3px solid ${l.color}` }}>
+                <div className={styles.langCardHeader}>
+                  <span className={styles.langBadge} style={{ background: l.bg, color: l.color, border: `1px solid ${l.border}` }}>
+                    <span className={styles.langDot} style={{ background: l.color }} />
+                    {l.label}
+                  </span>
+                  <span className={styles.langShareBadge}>{sharePct}% of runs</span>
+                </div>
+
+                <div className={styles.langPrimaryMetric}>
+                  <div>
+                    <span className={styles.langRunsValue}>{st.runs.toLocaleString()}</span>
+                    <span className={styles.langRunsUnit}>runs</span>
+                  </div>
+                  <span className={styles.langUsersTag}>{st.students.toLocaleString()} active users</span>
+                </div>
+
+                <div className={styles.langMiniBar}>
+                  <div className={styles.langMiniBarFill} style={{ width: `${grandRuns > 0 ? (st.runs / grandRuns) * 100 : 0}%`, background: l.color }} />
+                </div>
+
+                <div className={styles.langSubMetrics}>
+                  <div className={styles.langSubStat}>
+                    <span className={styles.langSubLabel}>Clean Runs</span>
+                    <span className={styles.langSubVal}>
+                      {st.clean.toLocaleString()} <span style={{ color: '#059669', fontSize: 11 }}>({cleanPct}%)</span>
+                    </span>
+                  </div>
+                  <div className={styles.langSubStat}>
+                    <span className={styles.langSubLabel}>Mistakes</span>
+                    <span className={styles.langSubVal}>
+                      {st.bugs.toLocaleString()} <span style={{ color: '#dc2626', fontSize: 11 }}>({bugSharePct}%)</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function DrawerAvatar({ name, avatarUrl }) {
+  const [failedUrl, setFailedUrl] = useState(null);
+  const showImg = Boolean(avatarUrl && failedUrl !== avatarUrl);
+  const initial = (name || '?')[0].toUpperCase();
+  if (showImg) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={name}
+        className={styles.drawerAvatarImg}
+        onError={() => setFailedUrl(avatarUrl)}
+      />
+    );
+  }
+  return <div className={styles.drawerAvatarFallback}>{initial}</div>;
+}
+
+function UserDetailDrawer({
+  user,
+  sessionToken,
+  auditLogs,
+  onClose,
+  onQuotaSaved,
+  onTokensReset,
+  onAnalyticsReset,
+  onToast,
+}) {
+  const [limitInput, setLimitInput]     = useState(String(user.token_limit ?? 15000));
+  const [savingLimit, setSavingLimit]   = useState(false);
+  const [confirmTokens, setConfirmTokens] = useState(false);
+  const [resettingTokens, setResettingTokens] = useState(false);
+  const [resetLang, setResetLang]       = useState('all');
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resettingStats, setResettingStats] = useState(false);
+
+  const displayName = (user.display_name && user.display_name.trim())
+    || (user.email ? user.email.split('@')[0] : 'Coder');
+  const perLang = getUserLangStats(user);
+  const usedTokens = user.ai_tokens_used ?? 0;
+  const tokenLimit = user.token_limit ?? 15000;
+  const tokenPct = Math.min(100, tokenLimit > 0 ? Math.round((usedTokens / tokenLimit) * 100) : 0);
+  const totalRuns = user.total_runs ?? 0;
+  const cleanRuns = user.clean_runs ?? 0;
+  const cleanPct = totalRuns > 0 ? Math.min(100, Math.round((cleanRuns / totalRuns) * 100)) : 0;
+  const streakDays = getEffectiveStreak(user.current_streak, user.last_activity_date);
+  const lastActivity = user.last_activity_date
+    ? String(user.last_activity_date).slice(0, 10)
+    : 'No activity yet';
+
+  const topPersonalErrors = (user.error_breakdown && typeof user.error_breakdown === 'object')
+    ? Object.entries(user.error_breakdown)
+        .filter(([, cnt]) => Number(cnt) > 0)
+        .sort(([, a], [, b]) => b - a)
+        .slice(0, 5)
+    : [];
+
+  const userLogs = auditLogs.filter(l => l.target_user_id === user.id).slice(0, 6);
+
+  async function getFreshToken() {
+    const { data: sessionData } = await supabase.auth.getSession();
+    return sessionData?.session?.access_token || sessionToken;
+  }
+
+  async function handleSaveQuota(targetVal) {
+    const cleaned = String(targetVal ?? limitInput).replace(/,/g, '').trim();
+    if (!/^\d+$/.test(cleaned)) {
+      onToast('Enter a valid whole number for token limit', 'error');
+      return;
+    }
+    const parsed = Number(cleaned);
+    if (!Number.isInteger(parsed) || parsed < 1000 || parsed > 500000) {
+      onToast('Token limit must be between 1,000 and 500,000', 'error');
+      return;
+    }
+    if (parsed < usedTokens) {
+      onToast(`Limit cannot be below ${usedTokens.toLocaleString()} already used`, 'error');
+      return;
+    }
+    setSavingLimit(true);
+    try {
+      const freshToken = await getFreshToken();
+      const res = await fetch('/api/admin/set-token-limit', {
+        method: 'PATCH',
+        headers: { 'Authorization': `Bearer ${freshToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: user.id, tokenLimit: parsed }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `Failed (${res.status})`);
+      setLimitInput(String(parsed));
+      onQuotaSaved(user.id, parsed);
+    } catch (err) {
+      onToast(err.message || 'Failed to update token limit', 'error');
+    } finally {
+      setSavingLimit(false);
+    }
+  }
+
+  async function handleResetUsedTokens() {
+    setResettingTokens(true);
+    try {
+      const freshToken = await getFreshToken();
+      const res = await fetch('/api/admin/reset-ai-tokens', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${freshToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: user.id }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `Failed (${res.status})`);
+      setConfirmTokens(false);
+      onTokensReset(user.id);
+    } catch (err) {
+      onToast(err.message || 'Failed to reset AI tokens', 'error');
+    } finally {
+      setResettingTokens(false);
+    }
+  }
+
+  async function handleResetAnalytics() {
+    setResettingStats(true);
+    try {
+      const freshToken = await getFreshToken();
+      const res = await fetch('/api/admin/reset-user-analytics', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${freshToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: user.id, language: resetLang }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `Failed (${res.status})`);
+      setConfirmReset(false);
+      onAnalyticsReset(user.id, resetLang);
+    } catch (err) {
+      onToast(err.message || 'Failed to reset student analytics', 'error');
+    } finally {
+      setResettingStats(false);
+    }
+  }
+
+  return (
+    <>
+      <div className={styles.drawerBackdrop} onClick={onClose} aria-hidden="true" />
+      <aside className={styles.drawer} role="dialog" aria-label={`Details for ${displayName}`}>
+        <div className={styles.drawerHeader}>
+          <div className={styles.drawerIdentity}>
+            <DrawerAvatar name={displayName} avatarUrl={user.avatar_url} />
+            <div className={styles.drawerIdentityText}>
+              <h3 className={styles.drawerName}>{displayName}</h3>
+              <span className={styles.drawerEmail}>{user.email || user.id}</span>
+              <div className={styles.drawerMetaBadges}>
+                <span className={styles.drawerMetaPill}>
+                  {user.provider === 'google' ? 'Google OAuth' : 'Email Sign-in'}
+                </span>
+                <span className={styles.drawerMetaPill}>
+                  Last active: {lastActivity}
+                </span>
+                <span className={styles.drawerMetaPill}>
+                  🔥 {streakDays}d streak
+                </span>
+              </div>
+            </div>
+          </div>
+          <button className={styles.closeBtn} onClick={onClose} aria-label="Close student details">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 2l12 12M14 2L2 14" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
+          </button>
+        </div>
+
+        <div className={styles.drawerBody}>
+          <div className={styles.drawerStatsRow}>
+            <div className={styles.drawerStatTile}>
+              <span className={styles.drawerStatLabel}>Compilations</span>
+              <span className={styles.drawerStatVal}>{totalRuns.toLocaleString()}</span>
+              <span className={styles.drawerStatSub}>{cleanRuns.toLocaleString()} clean ({cleanPct}%)</span>
+            </div>
+            <div className={styles.drawerStatTile}>
+              <span className={styles.drawerStatLabel}>AI Tokens</span>
+              <span className={styles.drawerStatVal}>{usedTokens.toLocaleString()}</span>
+              <span className={styles.drawerStatSub}>of {tokenLimit.toLocaleString()} ({tokenPct}%)</span>
+            </div>
+            <div className={styles.drawerStatTile}>
+              <span className={styles.drawerStatLabel}>Total Mistakes</span>
+              <span className={styles.drawerStatVal}>{(user.error_counts || 0).toLocaleString()}</span>
+              <span className={styles.drawerStatSub}>Tracked bugs</span>
+            </div>
+          </div>
+
+          <div className={styles.drawerSection}>
+            <h4 className={styles.drawerSectionTitle}>Per-Language Activity</h4>
+            <div className={styles.drawerLangList}>
+              {LANG_META.map(l => {
+                const st = perLang[l.key];
+                return (
+                  <div key={l.key} className={styles.drawerLangBox} style={{ borderTop: `2px solid ${l.color}` }}>
+                    <div className={styles.drawerLangBoxTop}>
+                      <span className={styles.langDot} style={{ background: l.color }} />
+                      <span>{l.label}</span>
+                    </div>
+                    <div className={styles.drawerLangLine}><span>Runs</span><strong>{st.runs.toLocaleString()}</strong></div>
+                    <div className={styles.drawerLangLine}><span>Clean</span><strong>{st.clean.toLocaleString()}</strong></div>
+                    <div className={styles.drawerLangLine}><span>Bugs</span><strong>{st.bugs.toLocaleString()}</strong></div>
+                  </div>
+                );
+              })}
+            </div>
+            {topPersonalErrors.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                {topPersonalErrors.map(([errName, cnt]) => (
+                  <span key={errName} className={styles.drawerMetaPill}>
+                    {errName}: <strong>{cnt}×</strong>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className={styles.drawerSection}>
+            <h4 className={styles.drawerSectionTitle}>Adjust AI Token Quota</h4>
+            <div className={styles.tokenBar} style={{ height: 6 }}>
+              <div
+                className={styles.tokenBarFill}
+                style={{ width: `${tokenPct}%`, background: tokenPct > 80 ? '#ef4444' : tokenPct > 50 ? '#f59e0b' : '#10b981' }}
+              />
+            </div>
+            <div className={styles.drawerActionRow}>
+              <input
+                type="number"
+                min={Math.min(Math.max(1000, usedTokens), 500000)}
+                max={500000}
+                step={1000}
+                className={styles.drawerInput}
+                value={limitInput}
+                onChange={e => setLimitInput(e.target.value)}
+                disabled={savingLimit}
+              />
+              <button
+                type="button"
+                className={styles.drawerPrimaryBtn}
+                onClick={() => handleSaveQuota()}
+                disabled={savingLimit}
+              >
+                {savingLimit ? 'Saving...' : 'Save Limit'}
+              </button>
+            </div>
+            <div className={styles.drawerPresetRow}>
+              {[5000, 15000, 50000].map(inc => (
+                <button
+                  key={inc}
+                  type="button"
+                  className={styles.presetBtn}
+                  disabled={savingLimit || tokenLimit >= 500000}
+                  onClick={() => handleSaveQuota(Math.min(500000, Math.max(usedTokens, tokenLimit + inc)))}
+                >
+                  +{inc / 1000}k
+                </button>
+              ))}
+              {!confirmTokens ? (
+                <button
+                  type="button"
+                  className={styles.drawerSecondaryBtn}
+                  disabled={resettingTokens || usedTokens === 0}
+                  onClick={() => setConfirmTokens(true)}
+                  style={{ marginLeft: 'auto' }}
+                >
+                  Reset Used → 0
+                </button>
+              ) : (
+                <div className={styles.drawerActionRow} style={{ marginLeft: 'auto' }}>
+                  <button
+                    type="button"
+                    className={styles.drawerDangerBtn}
+                    disabled={resettingTokens}
+                    onClick={handleResetUsedTokens}
+                  >
+                    {resettingTokens ? 'Resetting...' : 'Confirm Reset Tokens'}
+                  </button>
+                  <button type="button" className={styles.drawerSecondaryBtn} onClick={() => setConfirmTokens(false)}>
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className={styles.drawerSection}>
+            <h4 className={styles.drawerSectionTitle}>Reset Student Analytics</h4>
+            <div className={styles.drawerActionRow}>
+              <select
+                className={styles.drawerSelect}
+                value={resetLang}
+                onChange={e => { setResetLang(e.target.value); setConfirmReset(false); }}
+                disabled={resettingStats}
+                aria-label="Language scope to reset"
+              >
+                <option value="all">All Languages (Runs, Bugs, Streak)</option>
+                <option value="c">C Only</option>
+                <option value="java">Java Only</option>
+                <option value="python">Python Only</option>
+              </select>
+              {!confirmReset && (
+                <button
+                  type="button"
+                  className={styles.drawerDangerBtn}
+                  onClick={() => setConfirmReset(true)}
+                >
+                  Reset Analytics
+                </button>
+              )}
+            </div>
+            {confirmReset && (
+              <div className={styles.drawerConfirmBox}>
+                <span>
+                  Reset <strong>{resetLang === 'all' ? 'ALL' : resetLang.toUpperCase()}</strong> analytics and streak for <strong>{user.email || displayName}</strong>? This will be recorded in the Admin Audit Log.
+                </span>
+                <div className={styles.drawerActionRow}>
+                  <button
+                    type="button"
+                    className={styles.drawerDangerBtn}
+                    disabled={resettingStats}
+                    onClick={handleResetAnalytics}
+                  >
+                    {resettingStats ? 'Resetting...' : 'Yes, Reset'}
+                  </button>
+                  <button type="button" className={styles.drawerSecondaryBtn} onClick={() => setConfirmReset(false)}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {userLogs.length > 0 && (
+            <div className={styles.drawerSection}>
+              <h4 className={styles.drawerSectionTitle}>Recent Admin Actions</h4>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {userLogs.map(log => (
+                  <div key={log.id} style={{ fontSize: 12, color: '#475569', display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                    <span>{formatAuditSummary(log)}</span>
+                    <span style={{ color: '#94a3b8', whiteSpace: 'nowrap' }}>{formatRelativeTime(log.created_at)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </aside>
+    </>
+  );
+}
+
 // Donut chart using SVG — no external lib needed
 // `trueTotal` is the real platform-wide error count (matches the top card);
 // `data` contains the top-N slices; any remainder is shown as "Others".
@@ -62,10 +592,10 @@ function TokenLimitCell({ user, sessionToken, onUpdate }) {
   const minAllowed = Math.max(1000, usedTokens);
 
   const [editing, setEditing] = useState(false);
-  const [value, setValue]     = useState(String(currentLimit));
-  const [saving, setSaving]   = useState(false);
-  const [error, setError]     = useState(null);
-  const inputRef              = useRef(null);
+  const [value, setValue] = useState(String(currentLimit));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const inputRef = useRef(null);
 
   function startEdit() {
     setValue(String(user.token_limit ?? 15000));
@@ -116,8 +646,8 @@ function TokenLimitCell({ user, sessionToken, onUpdate }) {
         <span className={styles.tokenLimitValue}>{currentLimit.toLocaleString()}</span>
         <span className={styles.tokenLimitEdit}>
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
           </svg>
         </span>
       </button>
@@ -130,10 +660,10 @@ function TokenLimitCell({ user, sessionToken, onUpdate }) {
           type="number" min={Math.min(minAllowed, 500000)} max="500000" step="1000" value={value}
           onChange={e => { setValue(e.target.value); if (error) setError(null); }} onKeyDown={handleKey} disabled={saving} autoFocus />
         <button className={`${styles.tokenSaveBtn} ${saving ? styles.tokenSaveBtnLoading : ''}`} onClick={save} disabled={saving} title="Save">
-          {saving ? <span className={styles.miniSpinner} /> : <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>}
+          {saving ? <span className={styles.miniSpinner} /> : <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>}
         </button>
         <button className={styles.tokenCancelBtn} onClick={cancel} disabled={saving} title="Cancel">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
         </button>
       </div>
       {error && <div className={styles.tokenError}>{error}</div>}
@@ -154,9 +684,9 @@ function Toast({ toasts }) {
         <div key={t.id} className={`${styles.toast} ${t.type === 'error' ? styles.toastError : styles.toastSuccess}`}>
           <span className={styles.toastIcon} aria-hidden="true">
             {t.type === 'error' ? (
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
             ) : (
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
             )}
           </span>
           {t.message}
@@ -168,16 +698,19 @@ function Toast({ toasts }) {
 
 // Main AdminDashboard
 export default function AdminDashboard({ onClose }) {
-  const [loading, setLoading]                 = useState(true);
-  const [refreshing, setRefreshing]           = useState(false);
-  const [fetchError, setFetchError]           = useState(null);
-  const [users, setUsers]                     = useState([]);
-  const [sessionToken, setSessionToken]       = useState('');
-  const [toasts, setToasts]                   = useState([]);
-  const [search, setSearch]                   = useState('');
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [fetchError, setFetchError] = useState(null);
+  const [users, setUsers] = useState([]);
+  const [sessionToken, setSessionToken] = useState('');
+  const [toasts, setToasts] = useState([]);
+  const [search, setSearch] = useState('');
   const [quotaFilterOnly, setQuotaFilterOnly] = useState(false);
-  const [summary, setSummary]                 = useState({ totalUsers: 0, totalRuns: 0, totalTokens: 0, totalErrors: 0 });
-  const [errorBreakdown, setErrorBreakdown]   = useState([]);
+  const [summary, setSummary] = useState({ totalUsers: 0, totalRuns: 0, totalTokens: 0, totalErrors: 0 });
+  const [errorBreakdown, setErrorBreakdown] = useState([]);
+  const [selectedUserId, setSelectedUserId]   = useState(null);
+  const [auditLogs, setAuditLogs]             = useState([]);
+  const [auditTableMissing, setAuditTableMissing] = useState(false);
 
   function addToast(message, type = 'success') {
     const id = Date.now() + Math.random();
@@ -185,9 +718,33 @@ export default function AdminDashboard({ onClose }) {
     setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3500);
   }
 
+  const fetchAuditLogs = useCallback(async (tokenArg) => {
+    try {
+      const authToken = tokenArg || sessionToken;
+      if (!authToken) return;
+      const res = await fetch('/api/admin/audit-logs?limit=50', {
+        headers: { 'Authorization': `Bearer ${authToken}` },
+      });
+      if (!res.ok) return;
+      const body = await res.json();
+      setAuditLogs(Array.isArray(body.logs) ? body.logs : []);
+      setAuditTableMissing(Boolean(body.tableMissing));
+    } catch { /* ignore audit fetch failure */ }
+  }, [sessionToken]);
+
   function handleTokenUpdate(userId, newLimit) {
     setUsers(prev => prev.map(u => u.id === userId ? { ...u, token_limit: newLimit } : u));
     addToast(`Token limit updated to ${newLimit.toLocaleString()}`, 'success');
+    fetchAuditLogs();
+  }
+
+  function handleTokensReset(userId) {
+    setUsers(prev => prev.map(u => {
+      if (u.id !== userId) return u;
+      return { ...u, ai_tokens_used: 0 };
+    }));
+    addToast('AI tokens used reset to 0', 'success');
+    fetchAuditLogs();
   }
 
   const fetchDashboardData = useCallback(async ({ background = false } = {}) => {
@@ -196,14 +753,24 @@ export default function AdminDashboard({ onClose }) {
       const token = sessionData?.session?.access_token;
       if (!token) throw new Error('Not logged in — please refresh and sign in again.');
       setSessionToken(token);
-      const res = await fetch('/api/admin/analytics', {
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-      });
+      const [res, auditRes] = await Promise.all([
+        fetch('/api/admin/analytics', {
+          headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+        }),
+        fetch('/api/admin/audit-logs?limit=50', {
+          headers: { 'Authorization': `Bearer ${token}` },
+        }).catch(() => null),
+      ]);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.detail ? `${body.error} (${body.detail})` : (body.error || `Server returned ${res.status}`));
       }
       const { rows } = await res.json();
+      if (auditRes?.ok) {
+        const auditJson = await auditRes.json().catch(() => ({}));
+        setAuditLogs(Array.isArray(auditJson.logs) ? auditJson.logs : []);
+        setAuditTableMissing(Boolean(auditJson.tableMissing));
+      }
       setFetchError(null);
       setSummary({
         totalUsers: rows.length,
@@ -222,7 +789,7 @@ export default function AdminDashboard({ onClose }) {
           });
         }
       });
-      const PALETTE = ['#ef4444','#f59e0b','#8b5cf6','#0ea5e9','#10b981','#06b6d4','#ec4899','#6366f1'];
+      const PALETTE = ['#ef4444', '#f59e0b', '#8b5cf6', '#0ea5e9', '#10b981', '#06b6d4', '#ec4899', '#6366f1'];
       if (Object.keys(agg).length > 0) {
         // Show top-8 categories; DonutChart adds an "Others" slice when totalErrors > sliceSum
         setErrorBreakdown(
@@ -247,10 +814,27 @@ export default function AdminDashboard({ onClose }) {
     }
   }, []);
 
+  function handleAnalyticsReset(userId, lang) {
+    addToast(`Reset ${lang === 'all' ? 'all' : lang.toUpperCase()} analytics`, 'success');
+    setRefreshing(true);
+    fetchDashboardData({ background: true });
+    if (selectedUserId !== userId) setSelectedUserId(userId);
+  }
+
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
     fetchDashboardData({ background: true });
   }, [fetchDashboardData]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (selectedUserId) setSelectedUserId(null);
+      else onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedUserId, onClose]);
 
   useEffect(() => {
     let cancelled = false;
@@ -282,13 +866,20 @@ export default function AdminDashboard({ onClose }) {
   });
   const activeQuotaFilter = quotaFilterOnly && quotaHitUsers.length > 0;
 
+  const selectedUser = selectedUserId ? (users.find(u => u.id === selectedUserId) || null) : null;
+
   const filteredUsers = users.filter(u => {
     if (activeQuotaFilter) {
       const limit = u.token_limit ?? 15000;
       const used = u.ai_tokens_used ?? 0;
       if (limit <= 0 || used < limit) return false;
     }
-    if (search && !(u.email || '').toLowerCase().includes(search.toLowerCase())) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      const matchEmail = (u.email || '').toLowerCase().includes(q);
+      const matchName  = (u.display_name || '').toLowerCase().includes(q);
+      if (!matchEmail && !matchName) return false;
+    }
     return true;
   });
 
@@ -311,14 +902,14 @@ export default function AdminDashboard({ onClose }) {
               title="Refresh data"
             >
               <svg className={refreshing ? styles.spinIcon : ''} width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="23 4 23 10 17 10"/>
-                <polyline points="1 20 1 14 7 14"/>
-                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+                <polyline points="23 4 23 10 17 10" />
+                <polyline points="1 20 1 14 7 14" />
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
               </svg>
               <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
             </button>
             <button className={styles.closeBtn} onClick={onClose} aria-label="Close admin dashboard">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 2l12 12M14 2L2 14" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 2l12 12M14 2L2 14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
             </button>
           </div>
         </div>
@@ -329,22 +920,22 @@ export default function AdminDashboard({ onClose }) {
             <div className={styles.loadingState}>
               <span className={styles.errorStateIcon} aria-hidden="true">
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-                  <line x1="12" y1="9" x2="12" y2="13"/>
-                  <line x1="12" y1="17" x2="12.01" y2="17"/>
+                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                  <line x1="12" y1="9" x2="12" y2="13" />
+                  <line x1="12" y1="17" x2="12.01" y2="17" />
                 </svg>
               </span>
-              <span style={{color:'#dc2626',fontWeight:600}}>Failed to load data</span>
-              <span style={{color:'#64748b',fontSize:'13px',maxWidth:'360px',textAlign:'center'}}>{fetchError}</span>
-              <span style={{color:'#94a3b8',fontSize:'12px'}}>Make sure the server is running and SUPABASE_SERVICE_KEY is set in your .env</span>
+              <span style={{ color: '#dc2626', fontWeight: 600 }}>Failed to load data</span>
+              <span style={{ color: '#64748b', fontSize: '13px', maxWidth: '360px', textAlign: 'center' }}>{fetchError}</span>
+              <span style={{ color: '#94a3b8', fontSize: '12px' }}>Make sure the server is running and SUPABASE_SERVICE_KEY is set in your .env</span>
             </div>
           ) : (
             <>
               <div className={styles.statsGrid}>
-                <div className={styles.statCard}><div className={styles.statIcon} style={{background:'#f0fdf4',color:'#059669'}}><svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor"><path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z"/></svg></div><div><div className={styles.statValue}>{fmt(summary.totalUsers)}</div><div className={styles.statLabel}>Total Users</div></div></div>
-                <div className={styles.statCard}><div className={styles.statIcon} style={{background:'#f0f9ff',color:'#0284c7'}}><svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M12.316 3.051a1 1 0 01.633 1.265l-4 12a1 1 0 11-1.898-.632l4-12a1 1 0 011.265-.633zM5.707 6.293a1 1 0 010 1.414L3.414 10l2.293 2.293a1 1 0 11-1.414 1.414l-3-3a1 1 0 010-1.414l3-3a1 1 0 011.414 0zm8.586 0a1 1 0 011.414 0l3 3a1 1 0 010 1.414l-3 3a1 1 0 11-1.414-1.414L16.586 10l-2.293-2.293a1 1 0 010-1.414z" clipRule="evenodd"/></svg></div><div><div className={styles.statValue}>{fmt(summary.totalRuns)}</div><div className={styles.statLabel}>Total Compilations</div></div></div>
-                <div className={styles.statCard}><div className={styles.statIcon} style={{background:'#faf5ff',color:'#7c3aed'}}><svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor"><path d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3zM6 8a2 2 0 11-4 0 2 2 0 014 0zM16 18v-3a5.972 5.972 0 00-.75-2.906A3.005 3.005 0 0119 15v3h-3zM4.75 12.094A5.973 5.973 0 004 15v3H1v-3a3 3 0 013.75-2.906z"/></svg></div><div><div className={styles.statValue}>{fmt(summary.totalTokens)}</div><div className={styles.statLabel}>AI Tokens Used</div></div></div>
-                <div className={styles.statCard}><div className={styles.statIcon} style={{background:'#fef2f2',color:'#dc2626'}}><svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd"/></svg></div><div><div className={styles.statValue}>{fmt(summary.totalErrors)}</div><div className={styles.statLabel}>Total Mistakes</div></div></div>
+                <div className={styles.statCard}><div className={styles.statIcon} style={{ background: '#f0fdf4', color: '#059669' }}><svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor"><path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z" /></svg></div><div><div className={styles.statValue}>{fmt(summary.totalUsers)}</div><div className={styles.statLabel}>Total Users</div></div></div>
+                <div className={styles.statCard}><div className={styles.statIcon} style={{ background: '#f0f9ff', color: '#0284c7' }}><svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M12.316 3.051a1 1 0 01.633 1.265l-4 12a1 1 0 11-1.898-.632l4-12a1 1 0 011.265-.633zM5.707 6.293a1 1 0 010 1.414L3.414 10l2.293 2.293a1 1 0 11-1.414 1.414l-3-3a1 1 0 010-1.414l3-3a1 1 0 011.414 0zm8.586 0a1 1 0 011.414 0l3 3a1 1 0 010 1.414l-3 3a1 1 0 11-1.414-1.414L16.586 10l-2.293-2.293a1 1 0 010-1.414z" clipRule="evenodd" /></svg></div><div><div className={styles.statValue}>{fmt(summary.totalRuns)}</div><div className={styles.statLabel}>Total Compilations</div></div></div>
+                <div className={styles.statCard}><div className={styles.statIcon} style={{ background: '#faf5ff', color: '#7c3aed' }}><svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor"><path d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3zM6 8a2 2 0 11-4 0 2 2 0 014 0zM16 18v-3a5.972 5.972 0 00-.75-2.906A3.005 3.005 0 0119 15v3h-3zM4.75 12.094A5.973 5.973 0 004 15v3H1v-3a3 3 0 013.75-2.906z" /></svg></div><div><div className={styles.statValue}>{fmt(summary.totalTokens)}</div><div className={styles.statLabel}>AI Tokens Used</div></div></div>
+                <div className={styles.statCard}><div className={styles.statIcon} style={{ background: '#fef2f2', color: '#dc2626' }}><svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" /></svg></div><div><div className={styles.statValue}>{fmt(summary.totalErrors)}</div><div className={styles.statLabel}>Total Mistakes</div></div></div>
               </div>
 
               {quotaHitUsers.length > 0 && (
@@ -353,9 +944,9 @@ export default function AdminDashboard({ onClose }) {
                     <div className={styles.alertBannerTitleGroup}>
                       <span className={styles.alertBannerIcon} aria-hidden="true">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-                          <line x1="12" y1="9" x2="12" y2="13"/>
-                          <line x1="12" y1="17" x2="12.01" y2="17"/>
+                          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                          <line x1="12" y1="9" x2="12" y2="13" />
+                          <line x1="12" y1="17" x2="12.01" y2="17" />
                         </svg>
                       </span>
                       <div>
@@ -395,6 +986,8 @@ export default function AdminDashboard({ onClose }) {
                 </section>
               )}
 
+              <LanguageSplitSection users={users} />
+
               <section className={styles.section}>
                 <div className={styles.sectionHeader}><h3 className={styles.sectionTitle}>Top Errors Across All Users</h3><span className={styles.sectionSub}>Aggregated from all student sessions</span></div>
                 <div className={styles.chartRow}>
@@ -408,8 +1001,8 @@ export default function AdminDashboard({ onClose }) {
                       <div className={styles.errorList}>
                         {errorBreakdown.map((e, i) => (
                           <div key={i} className={styles.errorListRow}>
-                            <span className={styles.errorRank}>#{i+1}</span>
-                            <span className={styles.errorBar}><span className={styles.errorBarFill} style={{width:`${(e.value/errorBreakdown[0].value)*100}%`,background:e.color}}/></span>
+                            <span className={styles.errorRank}>#{i + 1}</span>
+                            <span className={styles.errorBar}><span className={styles.errorBarFill} style={{ width: `${(e.value / errorBreakdown[0].value) * 100}%`, background: e.color }} /></span>
                             <span className={styles.errorName}>{e.label}</span>
                             <span className={styles.errorCount}>{e.value}x</span>
                           </div>
@@ -430,9 +1023,9 @@ export default function AdminDashboard({ onClose }) {
                     </span>
                   </div>
                   <div className={styles.searchWrap}>
-                    <svg className={styles.searchIcon} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <svg className={styles.searchIcon} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
                     <input className={styles.searchInput} placeholder="Search by email..." value={search} onChange={e => setSearch(e.target.value)} />
-                    {search && (<button className={styles.searchClear} onClick={() => setSearch('')}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>)}
+                    {search && (<button className={styles.searchClear} onClick={() => setSearch('')}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg></button>)}
                   </div>
                 </div>
                 <div className={styles.tableWrap}>
@@ -450,33 +1043,72 @@ export default function AdminDashboard({ onClose }) {
                     <tbody>
                       {filteredUsers.map((u) => {
                         const globalRank = users.indexOf(u);
-                        const tokenPct = Math.min(100, ((u.ai_tokens_used||0)/(u.token_limit??15000))*100);
+                        const tokenPct = Math.min(100, ((u.ai_tokens_used || 0) / (u.token_limit ?? 15000)) * 100);
+                        const langStats = getUserLangStats(u);
+                        const isSelected = selectedUserId === u.id;
                         return (
-                          <tr key={u.id} className={styles.tr}>
-                            <td className={styles.td}><span className={styles.rank} style={{background:globalRank===0?'#fef9c3':globalRank===1?'#f1f5f9':globalRank===2?'#fef3c7':'#f8fafc',color:globalRank===0?'#92400e':globalRank===1?'#475569':globalRank===2?'#78350f':'#94a3b8',border:globalRank<3?`1.5px solid ${globalRank===0?'#fde68a':globalRank===1?'#e2e8f0':'#fcd34d'}`:'1.5px solid #e2e8f0'}}>{globalRank===0?'🥇':globalRank===1?'🥈':globalRank===2?'🥉':`#${globalRank+1}`}</span></td>
-                            <td className={styles.td}><div className={styles.userCell}><div className={styles.userAvatar}>{(u.email||'?')[0].toUpperCase()}</div><span className={styles.userEmail}>{u.email||'—'}</span></div></td>
+                          <tr
+                            key={u.id}
+                            className={`${styles.tr} ${styles.trClickable} ${isSelected ? styles.trSelected : ''}`}
+                            onClick={() => setSelectedUserId(u.id)}
+                            title="Click to inspect student details & admin actions"
+                          >
+                            <td className={styles.td}><span className={styles.rank} style={{ background: globalRank === 0 ? '#fef9c3' : globalRank === 1 ? '#f1f5f9' : globalRank === 2 ? '#fef3c7' : '#f8fafc', color: globalRank === 0 ? '#92400e' : globalRank === 1 ? '#475569' : globalRank === 2 ? '#78350f' : '#94a3b8', border: globalRank < 3 ? `1.5px solid ${globalRank === 0 ? '#fde68a' : globalRank === 1 ? '#e2e8f0' : '#fcd34d'}` : '1.5px solid #e2e8f0' }}>{globalRank === 0 ? '🥇' : globalRank === 1 ? '🥈' : globalRank === 2 ? '🥉' : `#${globalRank + 1}`}</span></td>
+                            <td className={styles.td}><div className={styles.userCell}><div className={styles.userAvatar}>{(u.email || '?')[0].toUpperCase()}</div><span className={styles.userEmail}>{u.email || '—'}</span></div></td>
                             <td className={styles.td}>
                               {u.provider === 'google' ? (
-                                <div style={{display:'flex',flexDirection:'column',gap:'3px'}}>
-                                  <span style={{display:'inline-flex',alignItems:'center',gap:'4px',background:'#fef9f0',color:'#d97706',border:'1.5px solid #fde68a',borderRadius:'6px',padding:'2px 8px',fontSize:'11px',fontWeight:'600',letterSpacing:'0.04em',width:'fit-content'}}>
-                                    <svg width="11" height="11" viewBox="0 0 24 24"><path fill="#ea4335" d="M5.27 9.76A7.08 7.08 0 0 1 12 4.9c1.69 0 3.22.6 4.41 1.57l3.31-3.31A11.95 11.95 0 0 0 12 1 12 12 0 0 0 1.04 8.27l4.23 3.49z"/><path fill="#fbbc05" d="M16.8 18.32A7.08 7.08 0 0 1 12 19.1a7.08 7.08 0 0 1-6.72-4.87l-4.24 3.27A12 12 0 0 0 12 23c3.23 0 6.16-1.23 8.37-3.23l-3.57-1.45z"/><path fill="#4285f4" d="M23 12c0-.83-.07-1.62-.2-2.38H12v4.51h6.19a5.3 5.3 0 0 1-2.3 3.47l3.57 1.45A11.95 11.95 0 0 0 23 12z"/><path fill="#34a853" d="M5.28 14.23A7.08 7.08 0 0 1 4.9 12c0-.78.13-1.53.37-2.24L1.04 6.27A11.95 11.95 0 0 0 0 12c0 1.93.46 3.76 1.27 5.37l4.01-3.14z"/></svg>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#fef9f0', color: '#d97706', border: '1.5px solid #fde68a', borderRadius: '6px', padding: '2px 8px', fontSize: '11px', fontWeight: '600', letterSpacing: '0.04em', width: 'fit-content' }}>
+                                    <svg width="11" height="11" viewBox="0 0 24 24"><path fill="#ea4335" d="M5.27 9.76A7.08 7.08 0 0 1 12 4.9c1.69 0 3.22.6 4.41 1.57l3.31-3.31A11.95 11.95 0 0 0 12 1 12 12 0 0 0 1.04 8.27l4.23 3.49z" /><path fill="#fbbc05" d="M16.8 18.32A7.08 7.08 0 0 1 12 19.1a7.08 7.08 0 0 1-6.72-4.87l-4.24 3.27A12 12 0 0 0 12 23c3.23 0 6.16-1.23 8.37-3.23l-3.57-1.45z" /><path fill="#4285f4" d="M23 12c0-.83-.07-1.62-.2-2.38H12v4.51h6.19a5.3 5.3 0 0 1-2.3 3.47l3.57 1.45A11.95 11.95 0 0 0 23 12z" /><path fill="#34a853" d="M5.28 14.23A7.08 7.08 0 0 1 4.9 12c0-.78.13-1.53.37-2.24L1.04 6.27A11.95 11.95 0 0 0 0 12c0 1.93.46 3.76 1.27 5.37l4.01-3.14z" /></svg>
                                     Google
                                   </span>
                                   {u.google_id && (
-                                    <span title={`Google ID: ${u.google_id}`} style={{fontSize:'10px',color:'#94a3b8',fontFamily:'monospace',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',maxWidth:'130px',cursor:'help'}}>{u.google_id.slice(0,12)}…</span>
+                                    <span title={`Google ID: ${u.google_id}`} style={{ fontSize: '10px', color: '#94a3b8', fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '130px', cursor: 'help' }}>{u.google_id.slice(0, 12)}…</span>
                                   )}
                                 </div>
                               ) : (
-                                <span style={{display:'inline-flex',alignItems:'center',gap:'4px',background:'#f0f9ff',color:'#0284c7',border:'1.5px solid #bae6fd',borderRadius:'6px',padding:'2px 8px',fontSize:'11px',fontWeight:'600',letterSpacing:'0.04em'}}>
-                                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#f0f9ff', color: '#0284c7', border: '1.5px solid #bae6fd', borderRadius: '6px', padding: '2px 8px', fontSize: '11px', fontWeight: '600', letterSpacing: '0.04em' }}>
+                                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" /><polyline points="22,6 12,13 2,6" /></svg>
                                   Email
                                 </span>
                               )}
                             </td>
-                            <td className={styles.td}><span className={styles.pill} style={{background:'#f0f9ff',color:'#0284c7'}}>{(u.total_runs||0).toLocaleString()}</span></td>
+                            <td className={styles.td}>
+                              <div className={styles.cellWithPills}>
+                                <span className={styles.pill} style={{background:'#f0f9ff',color:'#0284c7'}}>{(u.total_runs||0).toLocaleString()}</span>
+                                <span className={styles.rowLangPills}>
+                                  {LANG_META.filter(l => langStats[l.key].runs > 0).map(l => (
+                                    <span
+                                      key={l.key}
+                                      className={styles.rowLangPill}
+                                      style={{ background: l.bg, color: l.color, borderColor: l.border }}
+                                      title={`${l.label}: ${langStats[l.key].runs} runs`}
+                                    >
+                                      {l.short} {langStats[l.key].runs}
+                                    </span>
+                                  ))}
+                                </span>
+                              </div>
+                            </td>
                             <td className={styles.td}><div className={styles.tokenCell}><span>{(u.ai_tokens_used||0).toLocaleString()}</span><div className={styles.tokenBar}><div className={styles.tokenBarFill} style={{width:`${tokenPct}%`,background:tokenPct>80?'#ef4444':tokenPct>50?'#f59e0b':'#10b981'}}/></div></div></td>
-                            <td className={styles.td}><TokenLimitCell user={u} sessionToken={sessionToken} onUpdate={handleTokenUpdate} /></td>
-                            <td className={styles.td}><span className={styles.pill} style={{ background: '#fef2f2', color: '#dc2626' }}>{(u.error_counts || 0)}</span></td>
+                            <td className={styles.td} onClick={e => e.stopPropagation()}><TokenLimitCell user={u} sessionToken={sessionToken} onUpdate={handleTokenUpdate} /></td>
+                            <td className={styles.td}>
+                              <div className={styles.cellWithPills}>
+                                <span className={styles.pill} style={{ background: '#fef2f2', color: '#dc2626' }}>{(u.error_counts || 0)}</span>
+                                <span className={styles.rowLangPills}>
+                                  {LANG_META.filter(l => langStats[l.key].bugs > 0).map(l => (
+                                    <span
+                                      key={l.key}
+                                      className={styles.rowLangPill}
+                                      style={{ background: '#fff1f2', color: '#be123c', borderColor: '#fecdd3' }}
+                                      title={`${l.label}: ${langStats[l.key].bugs} mistakes`}
+                                    >
+                                      {l.short} {langStats[l.key].bugs}
+                                    </span>
+                                  ))}
+                                </span>
+                              </div>
+                            </td>
                             <td className={styles.td}>
                               <span
                                 className={styles.streakBadge}
@@ -488,7 +1120,7 @@ export default function AdminDashboard({ onClose }) {
                           </tr>
                         );
                       })}
-                      {filteredUsers.length === 0 && (<tr><td colSpan={8} className={styles.emptyRow}>{search?`No users matching "${search}"`:'No users found.'}</td></tr>)}
+                      {filteredUsers.length === 0 && (<tr><td colSpan={8} className={styles.emptyRow}>{search ? `No users matching "${search}"` : 'No users found.'}</td></tr>)}
                     </tbody>
                   </table>
                 </div>
@@ -498,9 +1130,68 @@ export default function AdminDashboard({ onClose }) {
                   </div>
                 )}
               </section>
+
+              <section className={styles.section}>
+                <div className={styles.sectionHeader}>
+                  <div>
+                    <h3 className={styles.sectionTitle}>Admin Audit Log</h3>
+                    <span className={styles.sectionSub}>Persistent record of quota updates, token resets, and analytics resets</span>
+                  </div>
+                </div>
+                {auditTableMissing ? (
+                  <div className={styles.auditNotice}>
+                    Run <code>database_fixes_migration.sql</code> in Supabase SQL Editor to enable persistent audit logs (<code>public.admin_audit_logs</code>).
+                  </div>
+                ) : auditLogs.length === 0 ? (
+                  <div className={styles.noData}>No admin actions recorded yet</div>
+                ) : (
+                  <div className={styles.auditList}>
+                    {auditLogs.map(log => {
+                      const isDanger = log.action === 'reset_user_analytics';
+                      const isWarn = log.action === 'reset_ai_tokens';
+                      const badgeBg = isDanger ? '#fef2f2' : isWarn ? '#fffbeb' : '#f0f9ff';
+                      const badgeColor = isDanger ? '#dc2626' : isWarn ? '#d97706' : '#0284c7';
+                      const actionLabel = log.action === 'set_token_limit'
+                        ? 'Quota Updated'
+                        : log.action === 'reset_ai_tokens'
+                          ? 'Tokens Reset'
+                          : 'Analytics Reset';
+                      return (
+                        <div key={log.id} className={styles.auditRow}>
+                          <div className={styles.auditLeft}>
+                            <span className={styles.auditActionBadge} style={{ background: badgeBg, color: badgeColor }}>
+                              {actionLabel}
+                            </span>
+                            <span className={styles.auditTarget}>{log.target_email || log.target_user_id || 'Unknown user'}</span>
+                            <span className={styles.auditDetailText}>{formatAuditSummary(log)}</span>
+                          </div>
+                          <div className={styles.auditMeta} title={log.created_at ? new Date(log.created_at).toLocaleString() : undefined}>
+                            <span>by {log.admin_email}</span>
+                            <span>·</span>
+                            <span>{formatRelativeTime(log.created_at)}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
             </>
           )}
         </div>
+        {selectedUser && (
+          <UserDetailDrawer
+            key={`${selectedUser.id}:${selectedUser.token_limit ?? 15000}`}
+            user={selectedUser}
+            sessionToken={sessionToken}
+            auditLogs={auditLogs}
+            onClose={() => setSelectedUserId(null)}
+            onQuotaSaved={handleTokenUpdate}
+            onTokensReset={handleTokensReset}
+            onAnalyticsReset={handleAnalyticsReset}
+            onToast={addToast}
+          />
+        )}
       </div>
     </>
   );

@@ -552,6 +552,61 @@ WHERE ua.id = u.id
 
 
 -- ──────────────────────────────────────────────────────────────────────────
+-- FIX 8 │ Persistent Admin Audit Log (`public.admin_audit_logs`)
+-- ──────────────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS public.admin_audit_logs (
+  id             BIGSERIAL PRIMARY KEY,
+  admin_email    TEXT NOT NULL,
+  action         TEXT NOT NULL,
+  target_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  target_email   TEXT,
+  details        JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_created_at
+  ON public.admin_audit_logs (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_target_user
+  ON public.admin_audit_logs (target_user_id, created_at DESC);
+
+ALTER TABLE public.admin_audit_logs ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE public.admin_audit_logs FROM PUBLIC, anon, authenticated;
+GRANT ALL ON TABLE public.admin_audit_logs TO service_role;
+GRANT USAGE, SELECT ON SEQUENCE public.admin_audit_logs_id_seq TO service_role;
+
+
+-- ──────────────────────────────────────────────────────────────────────────
+-- FIX 9 │ Per-user, per-language bug counts RPC for Admin Dashboard
+-- ──────────────────────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION public.get_admin_bug_counts_by_lang()
+RETURNS TABLE (
+  user_id   UUID,
+  language  TEXT,
+  bug_count BIGINT
+)
+LANGUAGE sql
+SECURITY DEFINER
+STABLE
+AS $$
+  SELECT
+    be.user_id,
+    CASE
+      WHEN LOWER(COALESCE(be.language, 'c')) IN ('c', 'python', 'java')
+        THEN LOWER(COALESCE(be.language, 'c'))
+      ELSE 'c'
+    END AS language,
+    COUNT(*)::BIGINT AS bug_count
+  FROM public.bug_events be
+  GROUP BY 1, 2;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_admin_bug_counts_by_lang() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_admin_bug_counts_by_lang() TO service_role;
+
+
+-- ──────────────────────────────────────────────────────────────────────────
 -- VERIFY — run these queries after applying to confirm success
 -- ──────────────────────────────────────────────────────────────────────────
 -- SELECT column_name FROM information_schema.columns
