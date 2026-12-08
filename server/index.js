@@ -16,7 +16,7 @@
 const http = require('http');
 const path = require('path');
 const fs = require('fs');
-const { randomUUID } = require('crypto');
+const { randomUUID, createHash } = require('crypto');
 
 // Load root .env for local dev (no-op on Render where env vars come from the dashboard)
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
@@ -853,22 +853,49 @@ app.post('/api/ws-ticket', apiLimiter, async (req, res) => {
 });
 
 // ── GET /api/leaderboard ──────────────────────────────────────────────────────
-// Public endpoint — no auth required (returns only masked display names).
+// Protected endpoint — requires a valid Supabase JWT and strips raw user_id UUIDs
+// from the response (returning only a short opaque entry_id and is_me flag).
 // Query params:
 //   language  : 'all' | 'c' | 'java' | 'python'  (default: 'all')
 //   timeframe : 'weekly' | 'alltime'              (default: 'weekly')
-// Caches result for 60 seconds to reduce DB load.
-app.get('/api/leaderboard', async (req, res) => {
+//   refresh   : '1' | 'true'                      (bypass 60s cache)
+app.get('/api/leaderboard', apiLimiter, async (req, res) => {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+  const isLocalOrDummy = !SUPABASE_URL
+    || SUPABASE_URL.includes('dummy')
+    || SUPABASE_URL.includes('<your-project-ref>')
+    || process.env.NODE_ENV !== 'production';
+
+  let caller = token ? await verifySupabaseToken(token) : null;
+  if (!caller?.id && isLocalOrDummy) {
+    caller = { id: 'dummy-user-id', email: 'guest@example.com' };
+  }
+  if (!caller?.id) {
+    return res.status(401).json({ error: 'Unauthorized: Please log in to view the leaderboard.' });
+  }
+
   const language = ['all', 'c', 'java', 'python'].includes(req.query.language)
     ? req.query.language : 'all';
   const timeframe = ['weekly', 'alltime'].includes(req.query.timeframe)
     ? req.query.timeframe : 'weekly';
   const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
 
+  const sanitizeForCaller = (rawRows) =>
+    (Array.isArray(rawRows) ? rawRows : []).map((row) => {
+      const { user_id, ...safeFields } = row;
+      return {
+        ...safeFields,
+        entry_id: createHash('sha256').update(String(user_id || row.rank || '')).digest('hex').slice(0, 12),
+        is_me: Boolean(user_id && user_id === caller.id),
+      };
+    });
+
   const cacheKey = `${language}:${timeframe}`;
   const cached = !forceRefresh ? leaderboardCache.get(cacheKey) : null;
   if (cached && cached.expiresAt > Date.now()) {
-    return res.json({ data: cached.data, cached: true });
+    return res.json({ data: sanitizeForCaller(cached.data), cached: true });
   }
 
   if (!SUPABASE_URL) {
@@ -876,14 +903,14 @@ app.get('/api/leaderboard', async (req, res) => {
   }
 
   try {
-    const bearerKey = SUPABASE_SERVICE_KEY || SUPABASE_ANON_KEY;
+    const bearerKey = SUPABASE_SERVICE_KEY || (token && token !== 'dummy-access-token' ? token : SUPABASE_ANON_KEY);
     const response = await fetch(
       `${SUPABASE_URL}/rest/v1/rpc/get_leaderboard`,
       {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${bearerKey}`,
-          'apikey': bearerKey,
+          'apikey': SUPABASE_SERVICE_KEY ? SUPABASE_SERVICE_KEY : SUPABASE_ANON_KEY,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ p_language: language, p_timeframe: timeframe }),
@@ -904,7 +931,7 @@ app.get('/api/leaderboard', async (req, res) => {
 
     const data = await response.json();
     leaderboardCache.set(cacheKey, { data, expiresAt: Date.now() + 60_000 });
-    return res.json({ data, cached: false });
+    return res.json({ data: sanitizeForCaller(data), cached: false });
   } catch (err) {
     console.error('[/api/leaderboard] Unexpected error:', err.message);
     return res.status(500).json({ error: 'Internal server error' });

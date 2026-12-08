@@ -490,9 +490,17 @@
 
 /* Rank number */
 .rankNum {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   font-size: 14px;
   font-weight: 700;
   color: #94a3b8;
+}
+.tieMark {
+  font-size: 11px;
+  font-weight: 800;
+  color: #6366f1;
 }
 .rankNum4 { color: #0f172a; }
 
@@ -644,10 +652,21 @@
 .stickyOvertakeDetail {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   font-size: 13.5px;
   font-weight: 600;
   color: #f1f5f9;
+}
+
+.stickyTieBadge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 12px;
+  background: rgba(99, 102, 241, 0.25);
+  border: 1px solid rgba(165, 180, 252, 0.4);
+  color: #c7d2fe;
 }
 
 .stickyOvertakeXp {
@@ -688,7 +707,24 @@
 }
 
 /* ── Responsive ─────────────────────────────────────────────────────────────── */
-@media (max-width: 860px) {
+@media (max-width: 1180px) {
+  .podiumPanel {
+    width: 340px;
+    padding: 20px 16px 0;
+  }
+  .tableHead,
+  .tableRow {
+    grid-template-columns: 48px minmax(100px, 1fr) 82px 68px 112px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .rankPanelHeader {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+@media (max-width: 900px) {
   .panel { inset: 10px; border-radius: 14px; }
   .topBar {
     height: auto;
@@ -744,13 +780,12 @@
   }
   .tableHead,
   .tableRow {
-    grid-template-columns: 44px 1fr 72px 64px;
-    padding-left: 16px;
-    padding-right: 16px;
+    grid-template-columns: 44px minmax(90px, 1fr) 74px 60px 104px;
+    gap: 6px;
+    padding-left: 14px;
+    padding-right: 14px;
   }
-  .tableHead > :last-child,
-  .tableRow > .badgesCol { display: none; }
-  .rankPanelHeader { padding-left: 16px; padding-right: 16px; }
+  .rankPanelHeader { padding-left: 14px; padding-right: 14px; }
   .stickyBar { padding: 12px 16px; flex-wrap: wrap; }
   .stickyDivider { display: none; }
 }
@@ -760,6 +795,17 @@
   .segBtn { padding: 6px 12px; font-size: 12px; }
   .langPills { flex: 1 1 100%; }
   .pill { padding: 5px 12px; font-size: 12px; }
+  .tableHead,
+  .tableRow {
+    grid-template-columns: 32px minmax(75px, 1fr) 60px 46px 76px;
+    gap: 4px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .userCol { gap: 7px; }
+  .scoreVal { font-size: 13.5px; }
+  .streakCol { font-size: 12px; }
+  .langBadge { font-size: 9.5px; padding: 1px 5px; }
 }
 
 /* ── Skeleton Shimmer Loading ───────────────────────────────────────────────── */
@@ -813,7 +859,7 @@
 .skelStreak      { width: 38px; height: 15px; }
 .skelBadge       { width: 36px; height: 20px; border-radius: 5px; }
 
-@media (max-width: 860px) {
+@media (max-width: 900px) {
   .skelPodiumTitle { margin-bottom: 14px; }
   .skelPedestal { max-height: 60px; }
 }

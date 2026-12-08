@@ -230,7 +230,7 @@ GRANT EXECUTE ON FUNCTION public.record_user_run(UUID, TEXT, TEXT, TEXT, BOOLEAN
 
 
 -- ──────────────────────────────────────────────────────────────────────────
--- FIX 4 │ get_leaderboard — fix Bugs 1–5
+-- FIX 4 │ get_leaderboard — fix Bugs 1–5 + competition ranking, ties & NEW-01/02
 -- ──────────────────────────────────────────────────────────────────────────
 -- Fixes:
 --   1. Filter by language: users with 0 runs in selected language are excluded.
@@ -238,6 +238,10 @@ GRANT EXECUTE ON FUNCTION public.record_user_run(UUID, TEXT, TEXT, TEXT, BOOLEAN
 --   3. True 7-day "This Week": aggregate from user_daily_runs (last 7 days), not all-time total_runs.
 --   4. Clean Run XP: award +10 XP only for clean_runs (exitCode = 0, no compile errors).
 --   5. Profiles: return ua.display_name and ua.avatar_url populated from auth.users.
+--   6. Shared competition rank (RANK() on XP) ordered by streak & runs tie-breakers.
+--   7. Disambiguate colliding display names across distinct user accounts.
+--   8. NEW-01: Count +20 XP/day streak bonus ONLY in 'all'; per-language tabs score run XP only.
+--   9. NEW-02: Revoke anon execute permission on get_leaderboard.
 DROP FUNCTION IF EXISTS public.get_leaderboard(TEXT, TEXT);
 
 CREATE OR REPLACE FUNCTION public.get_leaderboard(
@@ -275,6 +279,7 @@ BEGIN
     SELECT
       udr.user_id,
       COALESCE(SUM(udr.total_runs), 0)::INT AS w_total_runs,
+      COALESCE(SUM(CASE WHEN udr.language = v_lang THEN udr.total_runs ELSE 0 END), 0)::INT AS w_total_lang,
       COALESCE(SUM(udr.clean_runs), 0)::INT AS w_clean_total,
       COALESCE(SUM(CASE WHEN udr.language = v_lang THEN udr.clean_runs ELSE 0 END), 0)::INT AS w_clean_lang,
       jsonb_strip_nulls(jsonb_build_object(
@@ -289,7 +294,8 @@ BEGIN
   base AS (
     SELECT
       ua.id AS user_id,
-      COALESCE(NULLIF(ua.display_name, ''), split_part(ua.email, '@', 1), 'Coder') AS display_name,
+      COALESCE(NULLIF(TRIM(ua.display_name), ''), NULLIF(split_part(ua.email, '@', 1), ''), 'Coder') AS raw_display_name,
+      NULLIF(LOWER(TRIM(split_part(ua.email, '@', 2))), '') AS email_domain,
       ua.avatar_url,
       CASE
         WHEN ua.last_activity_date IS NOT NULL
@@ -298,8 +304,19 @@ BEGIN
         ELSE 0
       END AS effective_streak,
       CASE
-        WHEN p_timeframe = 'weekly' THEN COALESCE(wa.w_total_runs, 0)
-        ELSE COALESCE(us.total_runs, 0)
+        WHEN p_timeframe = 'weekly' THEN
+          CASE
+            WHEN v_lang = 'all' THEN COALESCE(wa.w_total_runs, 0)
+            ELSE COALESCE(wa.w_total_lang, 0)
+          END
+        ELSE
+          CASE
+            WHEN v_lang = 'all' THEN COALESCE(us.total_runs, 0)
+            WHEN us.runs_by_lang IS NULL OR us.runs_by_lang = '{}'::jsonb THEN
+              CASE WHEN v_lang = 'c' THEN COALESCE(us.total_runs, 0) ELSE 0 END
+            ELSE
+              COALESCE((us.runs_by_lang ->> v_lang)::INT, 0)
+          END
       END AS scoped_total_runs,
       CASE
         WHEN p_timeframe = 'weekly' THEN
@@ -328,32 +345,64 @@ BEGIN
   calculated AS (
     SELECT
       b.user_id,
-      b.display_name,
+      b.raw_display_name,
+      b.email_domain,
       b.avatar_url,
-      ((b.scored_clean_runs * 10) + (b.effective_streak * 20))::INT AS xp,
+      CASE
+        WHEN v_lang = 'all' THEN ((b.scored_clean_runs * 10) + (b.effective_streak * 20))::INT
+        ELSE (b.scored_clean_runs * 10)::INT
+      END AS xp,
       b.scoped_total_runs AS total_runs,
       b.effective_streak  AS current_streak,
       b.scoped_runs_by_lang AS runs_by_lang
     FROM base b
     WHERE b.scored_clean_runs > 0
+  ),
+  ranked AS (
+    SELECT
+      RANK() OVER (ORDER BY c.xp DESC) AS calc_rank,
+      c.user_id,
+      c.raw_display_name,
+      c.email_domain,
+      c.avatar_url,
+      c.xp,
+      c.total_runs,
+      c.current_streak,
+      c.runs_by_lang
+    FROM calculated c
+    ORDER BY c.xp DESC, c.current_streak DESC, c.total_runs DESC, c.raw_display_name ASC, c.user_id ASC
+    LIMIT 100
+  ),
+  disambiguated AS (
+    SELECT
+      r.*,
+      COUNT(*) OVER (PARTITION BY LOWER(r.raw_display_name)) AS name_cnt,
+      COUNT(*) OVER (PARTITION BY LOWER(r.raw_display_name), COALESCE(r.email_domain, '')) AS name_domain_cnt
+    FROM ranked r
   )
   SELECT
-    ROW_NUMBER() OVER (ORDER BY c.xp DESC, c.current_streak DESC, c.total_runs DESC) AS rank,
-    c.user_id,
-    c.display_name,
-    c.avatar_url,
-    c.xp,
-    c.total_runs,
-    c.current_streak,
-    c.runs_by_lang
-  FROM calculated c
-  ORDER BY c.xp DESC, c.current_streak DESC, c.total_runs DESC
-  LIMIT 100;
+    d.calc_rank,
+    d.user_id,
+    CASE
+      WHEN d.name_cnt > 1 AND d.name_domain_cnt = 1 AND d.email_domain IS NOT NULL
+        THEN d.raw_display_name || ' (@' || d.email_domain || ')'
+      WHEN d.name_cnt > 1
+        THEN d.raw_display_name || ' · #' || UPPER(LEFT(d.user_id::TEXT, 4))
+      ELSE d.raw_display_name
+    END,
+    d.avatar_url,
+    d.xp,
+    d.total_runs,
+    d.current_streak,
+    d.runs_by_lang
+  FROM disambiguated d
+  ORDER BY d.calc_rank ASC, d.current_streak DESC, d.total_runs DESC, d.raw_display_name ASC, d.user_id ASC;
 END;
 $$;
 
--- Grant to service_role, anon and authenticated
-GRANT EXECUTE ON FUNCTION public.get_leaderboard(TEXT, TEXT) TO service_role, anon, authenticated;
+-- Restrict get_leaderboard to server (service_role) and signed-in users (authenticated); revoke public/anon access (NEW-02)
+REVOKE ALL ON FUNCTION public.get_leaderboard(TEXT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_leaderboard(TEXT, TEXT) TO service_role, authenticated;
 
 -- Ensure execute permissions on record_user_run are not blocked
 GRANT EXECUTE ON FUNCTION public.record_user_run(UUID, TEXT, TEXT, TEXT, BOOLEAN) TO service_role, authenticated, anon;

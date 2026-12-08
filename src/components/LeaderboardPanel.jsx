@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { X, Trophy, Flame, RefreshCw, Zap } from 'lucide-react';
 import { supabase } from '../supabaseClient.js';
 import styles from './LeaderboardPanel.module.css';
@@ -21,7 +21,8 @@ function getColor(name = '') {
 
 /* ── Avatar component ─────────────────────────────────────────────────────── */
 function Avatar({ name = '?', avatarUrl, size = 40, ringClass = '' }) {
-  const [imgErr, setImgErr] = useState(false);
+  const [failedUrl, setFailedUrl] = useState(null);
+  const imgErr = Boolean(avatarUrl && failedUrl === avatarUrl);
   const letter = name[0]?.toUpperCase() || '?';
   const color  = getColor(name);
 
@@ -47,7 +48,7 @@ function Avatar({ name = '?', avatarUrl, size = 40, ringClass = '' }) {
         alt={name}
         className={styles.avatarImg}
         style={{ ...shared, ...rings[ringClass] }}
-        onError={() => setImgErr(true)}
+        onError={() => setFailedUrl(avatarUrl)}
       />
     );
   }
@@ -218,36 +219,70 @@ function LeaderboardSkeleton() {
 
 /* ── Main panel ───────────────────────────────────────────────────────────── */
 export default function LeaderboardPanel({ onClose, currentUser }) {
-  const [language,  setLanguage]  = useState('all');
-  const [timeframe, setTimeframe] = useState('weekly');
-  const [rows,      setRows]      = useState([]);
-  const [loading,   setLoading]   = useState(true);
-  const [error,     setError]     = useState(null);
+  const [language,    setLanguage]    = useState('all');
+  const [timeframe,   setTimeframe]   = useState('weekly');
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [rows,        setRows]        = useState([]);
+  const [loading,     setLoading]     = useState(true);
+  const [error,       setError]       = useState(null);
 
-  const myId        = currentUser?.id || null;
   const myAvatarUrl = currentUser?.user_metadata?.avatar_url || null;
 
-  const fetchLeaderboard = useCallback(async (forceRefresh = false) => {
+  const selectTimeframe = (tf) => {
+    if (tf === timeframe) return;
     setLoading(true);
     setError(null);
-    try {
-      const qs = `language=${language}&timeframe=${timeframe}${forceRefresh ? '&refresh=1' : ''}`;
-      const res = await fetch(`/api/leaderboard?${qs}`);
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.detail || body.error || `Error ${res.status}`);
-      }
-      const json = await res.json();
-      setRows(Array.isArray(json.data) ? json.data : []);
-    } catch (err) {
-      setError(err.message || 'Failed to load');
-      setRows([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [language, timeframe]);
+    setTimeframe(tf);
+  };
 
-  useEffect(() => { fetchLeaderboard(false); }, [fetchLeaderboard]);
+  const selectLanguage = (lang) => {
+    if (lang === language) return;
+    setLoading(true);
+    setError(null);
+    setLanguage(lang);
+  };
+
+  const triggerRefresh = () => {
+    setLoading(true);
+    setError(null);
+    setRefreshTick(t => t + 1);
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const forceRefresh = refreshTick > 0;
+    (async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        let token = session?.access_token || '';
+        if (!token && typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+          token = 'dummy-access-token';
+        }
+
+        const qs = `language=${language}&timeframe=${timeframe}${forceRefresh ? '&refresh=1' : ''}`;
+        const res = await fetch(`/api/leaderboard?${qs}`, {
+          signal: controller.signal,
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || body.error || `Error ${res.status}`);
+        }
+        const json = await res.json();
+        if (!controller.signal.aborted) {
+          setRows(Array.isArray(json.data) ? json.data : []);
+          setError(null);
+          setLoading(false);
+        }
+      } catch (err) {
+        if (err.name === 'AbortError' || controller.signal.aborted) return;
+        setError(err.message || 'Failed to load');
+        setRows([]);
+        setLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [language, timeframe, refreshTick]);
 
   useEffect(() => {
     const h = (e) => { if (e.key === 'Escape') onClose(); };
@@ -255,11 +290,31 @@ export default function LeaderboardPanel({ onClose, currentUser }) {
     return () => window.removeEventListener('keydown', h);
   }, [onClose]);
 
-  const myRow   = rows.find(r => r.user_id === myId) || null;
+  const myIndex = rows.findIndex(r => r.is_me);
+  const myRow   = myIndex >= 0 ? rows[myIndex] : null;
   const top3    = rows.slice(0, 3);
-  const rest    = rows.slice(3);
-  const aboveMe = myRow ? rows.find(r => Number(r.rank) === Number(myRow.rank) - 1) : null;
-  const xpGap   = myRow && aboveMe ? aboveMe.xp - myRow.xp : null;
+  const tiedCountByRank = new Map();
+  for (const r of rows) {
+    const k = Number(r.rank);
+    tiedCountByRank.set(k, (tiedCountByRank.get(k) || 0) + 1);
+  }
+  const myRankNum = myRow ? Number(myRow.rank) : null;
+  const myTiedPeers = myRankNum !== null ? (tiedCountByRank.get(myRankNum) || 1) : 1;
+
+  // Closest user strictly ahead of my XP/rank tier (handles shared competition ranks cleanly)
+  let aboveMe = null;
+  if (myRow) {
+    for (let i = myIndex - 1; i >= 0; i--) {
+      if (Number(rows[i].rank) < myRankNum) {
+        aboveMe = rows[i];
+        break;
+      }
+    }
+    if (!aboveMe && myIndex > 0) {
+      aboveMe = rows[myIndex - 1];
+    }
+  }
+  const xpGap = myRow && aboveMe ? Math.max(0, aboveMe.xp - myRow.xp) : null;
 
   // For podium: use avatar_url returned from the leaderboard API (populated from auth.users in SQL)
   // Falls back to currentUser avatar for the logged-in user if the SQL hasn't been updated yet
@@ -268,7 +323,7 @@ export default function LeaderboardPanel({ onClose, currentUser }) {
     // Use the avatar_url returned by the DB function (works for ALL users after SQL update)
     if (row.avatar_url) return row.avatar_url;
     // Fallback: use the current user's own Google photo if it's their row
-    if (row.user_id === myId && myAvatarUrl) return myAvatarUrl;
+    if (row.is_me && myAvatarUrl) return myAvatarUrl;
     return null;
   };
 
@@ -295,13 +350,13 @@ export default function LeaderboardPanel({ onClose, currentUser }) {
           <div className={styles.segmented}>
             <button
               className={`${styles.segBtn} ${timeframe === 'weekly'  ? styles.segBtnActive : ''}`}
-              onClick={() => setTimeframe('weekly')}
+              onClick={() => selectTimeframe('weekly')}
             >
               This Week
             </button>
             <button
               className={`${styles.segBtn} ${timeframe === 'alltime' ? styles.segBtnActive : ''}`}
-              onClick={() => setTimeframe('alltime')}
+              onClick={() => selectTimeframe('alltime')}
             >
               All Time
             </button>
@@ -321,7 +376,7 @@ export default function LeaderboardPanel({ onClose, currentUser }) {
                 style={language === key && key !== 'all'
                   ? { background: LANG_COLORS[key], borderColor: LANG_COLORS[key], color: '#fff' }
                   : {}}
-                onClick={() => setLanguage(key)}
+                onClick={() => selectLanguage(key)}
               >
                 {label}
               </button>
@@ -329,7 +384,7 @@ export default function LeaderboardPanel({ onClose, currentUser }) {
           </div>
 
           <div className={styles.topBarActions}>
-            <button className={styles.iconBtn} onClick={() => fetchLeaderboard(true)} title="Refresh">
+            <button className={styles.iconBtn} onClick={triggerRefresh} title="Refresh">
               <RefreshCw size={14} />
             </button>
             <button className={`${styles.iconBtn} ${styles.iconBtnClose}`} onClick={onClose} aria-label="Close">
@@ -348,10 +403,14 @@ export default function LeaderboardPanel({ onClose, currentUser }) {
             </div>
           </div>
           <div className={`${styles.xpCard} ${styles.xpCardStreak}`}>
-            <span className={styles.xpCardIcon}>🔥</span>
+            <span className={styles.xpCardIcon}>{language === 'all' ? '🔥' : '🏷️'}</span>
             <div className={styles.xpCardText}>
-              <span className={styles.xpCardLabel}>Daily Streak Bonus</span>
-              <span className={styles.xpCardValue}>+20 XP / day</span>
+              <span className={styles.xpCardLabel}>
+                {language === 'all' ? 'Daily Streak Bonus' : `${LANG_LABELS[language]} Filter`}
+              </span>
+              <span className={styles.xpCardValue}>
+                {language === 'all' ? '+20 XP / day' : 'Run XP only (streak in All)'}
+              </span>
             </div>
           </div>
         </div>
@@ -385,7 +444,7 @@ export default function LeaderboardPanel({ onClose, currentUser }) {
                 ? 'The database function is missing. Please run the SQL migration in Supabase.'
                 : error}
             </p>
-            <button className={styles.retryBtn} onClick={() => fetchLeaderboard(true)}>Try Again</button>
+            <button className={styles.retryBtn} onClick={triggerRefresh}>Try Again</button>
           </div>
         )}
 
@@ -444,15 +503,22 @@ export default function LeaderboardPanel({ onClose, currentUser }) {
                   </div>
                 )}
 
-                {rows.map((row) => {
-                  const isMe   = row.user_id === myId;
+                {rows.map((row, idx) => {
+                  const isMe   = !!row.is_me;
                   const badges = getBadges(row);
+                  const isTiedRow = (tiedCountByRank.get(Number(row.rank)) || 1) > 1;
                   return (
                     <div
-                      key={row.rank}
+                      key={row.entry_id || `${row.rank}-${idx}`}
                       className={`${styles.tableRow} ${isMe ? styles.tableRowMe : ''}`}
                     >
-                      <span className={styles.rankNum}>{row.rank <= 3 ? ['🥇','🥈','🥉'][row.rank-1] : `#${row.rank}`}</span>
+                      <span
+                        className={styles.rankNum}
+                        title={isTiedRow ? `Shared rank #${row.rank} (ordered by streak, then runs)` : undefined}
+                      >
+                        {row.rank <= 3 ? ['🥇','🥈','🥉'][row.rank - 1] : `#${row.rank}`}
+                        {isTiedRow && <span className={styles.tieMark}>=</span>}
+                      </span>
 
                       <div className={styles.userCol}>
                         <Avatar name={row.display_name} avatarUrl={getAvatar(row)} size={36} />
@@ -466,7 +532,9 @@ export default function LeaderboardPanel({ onClose, currentUser }) {
 
                       <div className={styles.scoreCol}>
                         <span className={styles.scoreVal}>{row.xp}</span>
-                        <span className={styles.scoreLabel}>XP</span>
+                        <span className={styles.scoreLabel}>
+                          XP{row.total_runs ? ` · ${row.total_runs} runs` : ''}
+                        </span>
                       </div>
 
                       <div className={styles.streakCol}>
@@ -499,36 +567,54 @@ export default function LeaderboardPanel({ onClose, currentUser }) {
               </div>
             </div>
 
-            {/* Divider */}
-            {xpGap !== null && xpGap > 0 && aboveMe && (
+            {/* Divider & Right overtake / tie / #1 status (never hidden on ties) */}
+            {aboveMe && myRankNum !== 1 && (
               <>
                 <div className={styles.stickyDivider} />
 
-                {/* Right: overtake instructions */}
                 <div className={styles.stickyOvertakeBox}>
-                  <span className={styles.stickyOvertakeLabel}>🎯 How to overtake</span>
+                  <span className={styles.stickyOvertakeLabel}>
+                    {xpGap > 0 ? '🎯 How to overtake' : '🤝 Break the tie'}
+                  </span>
                   <div className={styles.stickyOvertakeDetail}>
-                    <span>You need</span>
-                    <span className={styles.stickyOvertakeXp}>+{xpGap} XP</span>
-                    <span>to overtake</span>
+                    {myTiedPeers > 1 && (
+                      <span className={styles.stickyTieBadge}>Tied ({myTiedPeers} at #{myRow.rank})</span>
+                    )}
+                    {xpGap > 0 ? (
+                      <>
+                        <span>Need</span>
+                        <span className={styles.stickyOvertakeXp}>+{xpGap} XP</span>
+                        <span>to pass</span>
+                      </>
+                    ) : (
+                      <span>Tied at {myRow.xp} XP with</span>
+                    )}
                     <span className={styles.stickyOvertakeTarget}>
                       {aboveMe.display_name} (#{aboveMe.rank})
                     </span>
                   </div>
                   <span className={styles.stickyHowTo}>
-                    Run {Math.ceil(xpGap / 10)} more clean program{Math.ceil(xpGap / 10) !== 1 ? 's' : ''} with 0 errors — each earns +10 XP
+                    {xpGap > 0
+                      ? `Run ${Math.ceil(xpGap / 10)} more clean program${Math.ceil(xpGap / 10) !== 1 ? 's' : ''} with 0 errors — each earns +10 XP${myTiedPeers > 1 ? ' (1 clean run breaks your tie!)' : ''}`
+                      : 'Run 1 clean program (+10 XP) with 0 errors to pull ahead'}
                   </span>
                 </div>
               </>
             )}
 
-            {/* If already #1 */}
-            {myRow.rank === 1 && (
+            {/* If at #1 (sole leader or tied for #1) */}
+            {myRankNum === 1 && (
               <>
                 <div className={styles.stickyDivider} />
                 <div className={styles.stickyTop}>
-                  <span className={styles.stickyTopLabel}>👑 You're #1!</span>
-                  <span className={styles.stickyTopText}>Keep running clean code to hold your lead</span>
+                  <span className={styles.stickyTopLabel}>
+                    {myTiedPeers > 1 ? `🤝 Tied for #1 (${myTiedPeers} players)` : '👑 You\'re #1!'}
+                  </span>
+                  <span className={styles.stickyTopText}>
+                    {myTiedPeers > 1
+                      ? 'Run 1 clean program (+10 XP) to claim sole #1!'
+                      : 'Keep running clean code to hold your lead'}
+                  </span>
                 </div>
               </>
             )}
