@@ -1,4 +1,36 @@
-import React from 'react';
+function DiagramFrame({ accent = '#38bdf8', title, children }) {
+  return (
+    <svg
+      viewBox="0 0 420 200"
+      className="w-full max-w-md mx-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 shadow-sm"
+    >
+      <defs>
+        <marker id="py-arr-sky" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#38bdf8" />
+        </marker>
+        <marker id="py-arr-em" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#10b981" />
+        </marker>
+        <marker id="py-arr-amb" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#f59e0b" />
+        </marker>
+        <marker id="py-arr-purp" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#a78bfa" />
+        </marker>
+        <marker id="py-arr-rose" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#f43f5e" />
+        </marker>
+      </defs>
+      <rect x="6" y="6" width="408" height="188" rx="10" fill="#0b1120" stroke={accent} strokeOpacity="0.4" strokeWidth="1.4" />
+      {title && (
+        <text x="210" y="24" fill={accent} fontSize="11" fontWeight="bold" textAnchor="middle" fontFamily="monospace">
+          {title}
+        </text>
+      )}
+      {children}
+    </svg>
+  );
+}
 
 /**
  * High-fidelity SVG diagrams for Python programming concepts.
@@ -147,6 +179,500 @@ export function PythonTutorDiagram({ type }) {
           <text x="250" y="128" fill="#38bdf8" fontSize="10" fontWeight="bold" fontFamily="monospace">Instance #2 (s2)</text>
           <text x="250" y="150" fill="#ffffff" fontSize="11" fontFamily="monospace">self.name = "Bob"</text>
         </svg>
+      );
+
+    case 'py-swap-conversions':
+      return (
+        <DiagramFrame accent="#38bdf8" title="Tuple Unpacking & Formula Evaluation">
+          <rect x="24" y="38" width="110" height="58" rx="7" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.4" />
+          <text x="79" y="57" fill="#94a3b8" fontSize="9" textAnchor="middle" fontFamily="monospace">Before Swap</text>
+          <text x="79" y="79" fill="#f8fafc" fontSize="12" fontWeight="bold" textAnchor="middle" fontFamily="monospace">x=15  y=42</text>
+          <path d="M 140 67 L 195 67" stroke="#f59e0b" strokeWidth="2" markerEnd="url(#py-arr-amb)" />
+          <text x="168" y="59" fill="#facc15" fontSize="9" textAnchor="middle" fontFamily="monospace">x,y=y,x</text>
+          <rect x="202" y="38" width="194" height="58" rx="7" fill="#0f172a" stroke="#10b981" strokeWidth="1.4" />
+          <text x="299" y="57" fill="#10b981" fontSize="9" textAnchor="middle" fontFamily="monospace">RHS Tuple Evaluated First</text>
+          <text x="299" y="79" fill="#ffffff" fontSize="12" fontWeight="bold" textAnchor="middle" fontFamily="monospace">(42, 15) → x=42, y=15</text>
+          <rect x="24" y="112" width="372" height="66" rx="7" fill="#1e293b" stroke="#a78bfa" strokeWidth="1.3" />
+          <text x="210" y="134" fill="#c4b5fd" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Unit &amp; Formula Pipeline</text>
+          <text x="210" y="156" fill="#f8fafc" fontSize="11" textAnchor="middle" fontFamily="monospace">C=37.0 → (37 * 9/5) + 32 = 98.60°F</text>
+        </DiagramFrame>
+      );
+
+    case 'py-largest-three-checks':
+      return (
+        <DiagramFrame accent="#f59e0b" title="Compound Boolean Tree & Leap Year Rule">
+          <rect x="125" y="34" width="170" height="32" rx="7" fill="#1e293b" stroke="#f59e0b" strokeWidth="1.5" />
+          <text x="210" y="54" fill="#facc15" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">yr % 400 == 0 ?</text>
+          <path d="M 125 50 L 70 50 L 70 86" fill="none" stroke="#10b981" strokeWidth="1.8" markerEnd="url(#py-arr-em)" />
+          <text x="90" y="45" fill="#10b981" fontSize="9" fontWeight="bold">True</text>
+          <rect x="24" y="90" width="96" height="40" rx="6" fill="#064e3b" stroke="#10b981" strokeWidth="1.3" />
+          <text x="72" y="114" fill="#ffffff" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Leap (2000)</text>
+          <path d="M 295 50 L 345 50 L 345 86" fill="none" stroke="#38bdf8" strokeWidth="1.8" markerEnd="url(#py-arr-sky)" />
+          <text x="322" y="45" fill="#38bdf8" fontSize="9" fontWeight="bold">False</text>
+          <rect x="195" y="90" width="202" height="40" rx="6" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.3" />
+          <text x="296" y="109" fill="#93c5fd" fontSize="9.5" textAnchor="middle" fontFamily="monospace">yr % 4 == 0 and yr % 100 != 0</text>
+          <text x="296" y="123" fill="#cbd5e1" fontSize="9" textAnchor="middle" fontFamily="monospace">2024 → True | 1900 → False</text>
+          <rect x="24" y="142" width="372" height="36" rx="6" fill="#0f172a" stroke="#6366f1" strokeWidth="1.2" />
+          <text x="210" y="164" fill="#e2e8f0" fontSize="10" textAnchor="middle" fontFamily="monospace">Max(a, b, c): a &gt;= b and a &gt;= c ? a : (b &gt;= c ? b : c)</text>
+        </DiagramFrame>
+      );
+
+    case 'py-simple-calculator':
+      return (
+        <DiagramFrame accent="#10b981" title="Operator Dispatch & Zero-Division Guard">
+          <rect x="22" y="40" width="98" height="134" rx="7" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.4" />
+          <text x="71" y="60" fill="#38bdf8" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Inputs</text>
+          <text x="71" y="88" fill="#f8fafc" fontSize="11" textAnchor="middle" fontFamily="monospace">a = 20</text>
+          <text x="71" y="110" fill="#facc15" fontSize="11" textAnchor="middle" fontFamily="monospace">op = &apos;/&apos;</text>
+          <text x="71" y="132" fill="#f8fafc" fontSize="11" textAnchor="middle" fontFamily="monospace">b = 0</text>
+          <path d="M 122 104 L 152 104" stroke="#f59e0b" strokeWidth="2" markerEnd="url(#py-arr-amb)" />
+          <rect x="156" y="40" width="112" height="134" rx="7" fill="#1e293b" stroke="#f59e0b" strokeWidth="1.4" />
+          <text x="212" y="60" fill="#facc15" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">elif Chain</text>
+          <text x="212" y="86" fill="#94a3b8" fontSize="9.5" textAnchor="middle" fontFamily="monospace">if op == &apos;+&apos;</text>
+          <text x="212" y="106" fill="#38bdf8" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">elif op == &apos;/&apos;</text>
+          <rect x="166" y="118" width="92" height="24" rx="4" fill="#7f1d1d" stroke="#f43f5e" strokeWidth="1" />
+          <text x="212" y="134" fill="#fecdd3" fontSize="9" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Guard: b == 0?</text>
+          <path d="M 272 78 L 298 65" stroke="#10b981" strokeWidth="1.8" markerEnd="url(#py-arr-em)" />
+          <path d="M 272 130 L 298 140" stroke="#f43f5e" strokeWidth="1.8" markerEnd="url(#py-arr-rose)" />
+          <rect x="302" y="42" width="96" height="52" rx="6" fill="#064e3b" stroke="#10b981" strokeWidth="1.3" />
+          <text x="350" y="63" fill="#a7f3d0" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">b != 0</text>
+          <text x="350" y="80" fill="#ffffff" fontSize="10" textAnchor="middle" fontFamily="monospace">a / b</text>
+          <rect x="302" y="114" width="96" height="58" rx="6" fill="#7f1d1d" stroke="#f43f5e" strokeWidth="1.3" />
+          <text x="350" y="137" fill="#fecdd3" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">b == 0</text>
+          <text x="350" y="155" fill="#ffffff" fontSize="9" textAnchor="middle" fontFamily="monospace">Safe Error Msg</text>
+        </DiagramFrame>
+      );
+
+    case 'py-fibonacci-factorial':
+      return (
+        <DiagramFrame accent="#38bdf8" title="Fibonacci Rolling Tuple State & Factorial Product">
+          {[0, 1, 1, 2, 3, 5, 8].map((v, i) => (
+            <g key={i}>
+              <rect x={22 + i * 54} y="38" width="46" height="44" rx="6" fill="#1e293b" stroke={i >= 4 ? '#10b981' : '#38bdf8'} strokeWidth="1.3" />
+              <text x={45 + i * 54} y="54" fill="#94a3b8" fontSize="8" textAnchor="middle" fontFamily="monospace">F({i})</text>
+              <text x={45 + i * 54} y="73" fill="#ffffff" fontSize="13" fontWeight="bold" textAnchor="middle" fontFamily="monospace">{v}</text>
+            </g>
+          ))}
+          <rect x="22" y="96" width="376" height="30" rx="6" fill="#0f172a" stroke="#f59e0b" strokeWidth="1.2" />
+          <text x="210" y="115" fill="#facc15" fontSize="10.5" textAnchor="middle" fontFamily="monospace">a, b = b, a + b   →   O(N) Time | O(1) Memory</text>
+          <rect x="22" y="138" width="376" height="42" rx="6" fill="#1e293b" stroke="#a78bfa" strokeWidth="1.3" />
+          <text x="210" y="156" fill="#c4b5fd" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Factorial Accumulator (fact = 1)</text>
+          <text x="210" y="172" fill="#f8fafc" fontSize="10.5" textAnchor="middle" fontFamily="monospace">1 × 2 × 3 × 4 × 5 = 120</text>
+        </DiagramFrame>
+      );
+
+    case 'py-armstrong-palindrome':
+      return (
+        <DiagramFrame accent="#f59e0b" title="Digit Extraction Pipeline (% 10 & // 10)">
+          <rect x="22" y="42" width="108" height="62" rx="7" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.4" />
+          <text x="76" y="61" fill="#94a3b8" fontSize="9" textAnchor="middle" fontFamily="monospace">temp</text>
+          <text x="76" y="86" fill="#ffffff" fontSize="17" fontWeight="bold" textAnchor="middle" fontFamily="monospace">153</text>
+          <path d="M 134 62 L 178 62" stroke="#f59e0b" strokeWidth="2" markerEnd="url(#py-arr-amb)" />
+          <text x="156" y="54" fill="#facc15" fontSize="8.5" textAnchor="middle" fontFamily="monospace">% 10</text>
+          <rect x="184" y="42" width="90" height="62" rx="7" fill="#0f172a" stroke="#f59e0b" strokeWidth="1.4" />
+          <text x="229" y="61" fill="#facc15" fontSize="9" textAnchor="middle" fontFamily="monospace">digit</text>
+          <text x="229" y="86" fill="#facc15" fontSize="17" fontWeight="bold" textAnchor="middle" fontFamily="monospace">3 → 5 → 1</text>
+          <path d="M 278 73 L 308 73" stroke="#10b981" strokeWidth="2" markerEnd="url(#py-arr-em)" />
+          <rect x="312" y="42" width="88" height="62" rx="7" fill="#064e3b" stroke="#10b981" strokeWidth="1.4" />
+          <text x="356" y="61" fill="#a7f3d0" fontSize="9" textAnchor="middle" fontFamily="monospace">Cube Sum</text>
+          <text x="356" y="85" fill="#ffffff" fontSize="11" fontWeight="bold" textAnchor="middle" fontFamily="monospace">27+125+1=153</text>
+          <rect x="22" y="120" width="378" height="58" rx="7" fill="#1e293b" stroke="#a78bfa" strokeWidth="1.2" />
+          <text x="211" y="142" fill="#c4b5fd" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Palindrome Reverse: rev = rev * 10 + digit</text>
+          <text x="211" y="162" fill="#94a3b8" fontSize="10" textAnchor="middle" fontFamily="monospace">121 → 1 → 12 → 121 (Match!)   |   temp //= 10 peels right digit</text>
+        </DiagramFrame>
+      );
+
+    case 'py-prime-numbers':
+      return (
+        <DiagramFrame accent="#10b981" title="√n Divisor Bound & Python for-else Control">
+          <rect x="24" y="38" width="175" height="52" rx="7" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.4" />
+          <text x="111" y="57" fill="#38bdf8" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Test d in 2 .. √n</text>
+          <text x="111" y="76" fill="#f8fafc" fontSize="10" textAnchor="middle" fontFamily="monospace">for d in range(2, √n+1)</text>
+          <path d="M 204 64 L 245 50" stroke="#f43f5e" strokeWidth="1.8" markerEnd="url(#py-arr-rose)" />
+          <text x="225" y="48" fill="#f43f5e" fontSize="8.5" fontWeight="bold" textAnchor="middle">n%d==0</text>
+          <rect x="250" y="34" width="146" height="36" rx="6" fill="#7f1d1d" stroke="#f43f5e" strokeWidth="1.3" />
+          <text x="323" y="56" fill="#fecdd3" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">break → Not Prime</text>
+          <path d="M 204 72 L 245 96" stroke="#10b981" strokeWidth="1.8" markerEnd="url(#py-arr-em)" />
+          <text x="225" y="96" fill="#10b981" fontSize="8.5" fontWeight="bold" textAnchor="middle">no break</text>
+          <rect x="250" y="82" width="146" height="38" rx="6" fill="#064e3b" stroke="#10b981" strokeWidth="1.3" />
+          <text x="323" y="105" fill="#ffffff" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">else: → Prime ✓</text>
+          <rect x="24" y="132" width="372" height="46" rx="6" fill="#0f172a" stroke="#f59e0b" strokeWidth="1.2" />
+          <text x="210" y="151" fill="#facc15" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Example: n = 29 → tests only d = 2, 3, 4, 5 (√29 ≈ 5.3)</text>
+          <text x="210" y="168" fill="#94a3b8" fontSize="9.5" textAnchor="middle" fontFamily="monospace">O(√N) per number instead of O(N)</text>
+        </DiagramFrame>
+      );
+
+    case 'py-gcd-lcm':
+      return (
+        <DiagramFrame accent="#38bdf8" title="Euclidean Algorithm: a, b = b, a % b">
+          {[
+            { a: 48, b: 18, note: '48 % 18 = 12' },
+            { a: 18, b: 12, note: '18 % 12 = 6' },
+            { a: 12, b: 6,  note: '12 % 6 = 0' },
+            { a: 6,  b: 0,  note: 'GCD = 6!' },
+          ].map((s, idx) => (
+            <g key={idx}>
+              <rect x={18 + idx * 98} y="40" width="88" height="72" rx="7" fill="#1e293b" stroke={s.b === 0 ? '#10b981' : '#38bdf8'} strokeWidth="1.4" />
+              <text x={62 + idx * 98} y="60" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">Step {idx + 1}</text>
+              <text x={62 + idx * 98} y="80" fill="#ffffff" fontSize="11.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">({s.a}, {s.b})</text>
+              <text x={62 + idx * 98} y="100" fill={s.b === 0 ? '#10b981' : '#facc15'} fontSize="8.5" textAnchor="middle" fontFamily="monospace">{s.note}</text>
+            </g>
+          ))}
+          <rect x="18" y="128" width="384" height="50" rx="7" fill="#0f172a" stroke="#a78bfa" strokeWidth="1.3" />
+          <text x="210" y="149" fill="#c4b5fd" fontSize="10.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">LCM Formula: abs(a * b) // GCD(a, b)</text>
+          <text x="210" y="167" fill="#f8fafc" fontSize="10" textAnchor="middle" fontFamily="monospace">(48 × 18) // 6 = 864 // 6 = 144</text>
+        </DiagramFrame>
+      );
+
+    case 'py-number-pyramid-patterns':
+      return (
+        <DiagramFrame accent="#a78bfa" title="Nested Loops: Pyramid Symmetry & Floyd Sequence">
+          <rect x="20" y="36" width="182" height="142" rx="7" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.3" />
+          <text x="111" y="54" fill="#38bdf8" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Centered Pyramid</text>
+          <text x="111" y="76" fill="#94a3b8" fontSize="10" textAnchor="middle" fontFamily="monospace">   1</text>
+          <text x="111" y="96" fill="#cbd5e1" fontSize="10" textAnchor="middle" fontFamily="monospace">  1 2 1</text>
+          <text x="111" y="116" fill="#f8fafc" fontSize="10" textAnchor="middle" fontFamily="monospace"> 1 2 3 2 1</text>
+          <text x="111" y="136" fill="#38bdf8" fontSize="10" textAnchor="middle" fontFamily="monospace">1 2 3 4 3 2 1</text>
+          <text x="111" y="164" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">spaces = rows - r</text>
+
+          <rect x="218" y="36" width="182" height="142" rx="7" fill="#1e293b" stroke="#10b981" strokeWidth="1.3" />
+          <text x="309" y="54" fill="#10b981" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Floyd&apos;s Triangle</text>
+          <text x="242" y="76" fill="#f8fafc" fontSize="10" fontFamily="monospace"> 1</text>
+          <text x="242" y="96" fill="#f8fafc" fontSize="10" fontFamily="monospace"> 2  3</text>
+          <text x="242" y="116" fill="#f8fafc" fontSize="10" fontFamily="monospace"> 4  5  6</text>
+          <text x="242" y="136" fill="#10b981" fontSize="10" fontFamily="monospace"> 7  8  9 10</text>
+          <text x="309" y="164" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">persistent num += 1</text>
+        </DiagramFrame>
+      );
+
+    case 'py-functions-modules':
+    case 'py-functions':
+      return (
+        <DiagramFrame accent="#f59e0b" title="Function Call Frame & Default Arguments">
+          <rect x="22" y="42" width="112" height="132" rx="7" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.4" />
+          <text x="78" y="61" fill="#38bdf8" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Caller</text>
+          <text x="78" y="92" fill="#f8fafc" fontSize="10" textAnchor="middle" fontFamily="monospace">area(5)</text>
+          <text x="78" y="114" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">(uses default</text>
+          <text x="78" y="128" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">height=10)</text>
+          <path d="M 136 86 L 166 86" stroke="#f59e0b" strokeWidth="2" markerEnd="url(#py-arr-amb)" />
+          <rect x="172" y="42" width="122" height="132" rx="7" fill="#0f172a" stroke="#f59e0b" strokeWidth="1.4" />
+          <text x="233" y="61" fill="#facc15" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Local Frame</text>
+          <text x="233" y="90" fill="#f8fafc" fontSize="9.5" textAnchor="middle" fontFamily="monospace">def area(w, h=10):</text>
+          <text x="233" y="114" fill="#cbd5e1" fontSize="9.5" textAnchor="middle" fontFamily="monospace">res = w * h</text>
+          <text x="233" y="138" fill="#10b981" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">return 50</text>
+          <path d="M 296 132 L 326 132" stroke="#10b981" strokeWidth="2" markerEnd="url(#py-arr-em)" />
+          <rect x="330" y="72" width="70" height="72" rx="7" fill="#064e3b" stroke="#10b981" strokeWidth="1.4" />
+          <text x="365" y="95" fill="#a7f3d0" fontSize="9" textAnchor="middle" fontFamily="monospace">Return</text>
+          <text x="365" y="122" fill="#ffffff" fontSize="16" fontWeight="bold" textAnchor="middle" fontFamily="monospace">50</text>
+        </DiagramFrame>
+      );
+
+    case 'py-args-kwargs-modules':
+      return (
+        <DiagramFrame accent="#a78bfa" title="*args (Tuple) & **kwargs (Dict) Packing">
+          <rect x="20" y="36" width="380" height="34" rx="6" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.3" />
+          <text x="210" y="57" fill="#f8fafc" fontSize="10" textAnchor="middle" fontFamily="monospace">student_summary(&quot;Ananya&quot;, 88, 92, 95, Track=&quot;CS&quot;)</text>
+          <path d="M 105 72 L 75 98" stroke="#38bdf8" strokeWidth="1.6" markerEnd="url(#py-arr-sky)" />
+          <path d="M 205 72 L 205 98" stroke="#f59e0b" strokeWidth="1.6" markerEnd="url(#py-arr-amb)" />
+          <path d="M 325 72 L 340 98" stroke="#10b981" strokeWidth="1.6" markerEnd="url(#py-arr-em)" />
+          <rect x="20" y="104" width="102" height="72" rx="6" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.3" />
+          <text x="71" y="124" fill="#38bdf8" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">name</text>
+          <text x="71" y="150" fill="#ffffff" fontSize="10.5" textAnchor="middle" fontFamily="monospace">&quot;Ananya&quot;</text>
+          <rect x="134" y="104" width="136" height="72" rx="6" fill="#0f172a" stroke="#f59e0b" strokeWidth="1.3" />
+          <text x="202" y="124" fill="#facc15" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">*marks → tuple</text>
+          <text x="202" y="150" fill="#ffffff" fontSize="10.5" textAnchor="middle" fontFamily="monospace">(88, 92, 95)</text>
+          <rect x="282" y="104" width="118" height="72" rx="6" fill="#0f172a" stroke="#10b981" strokeWidth="1.3" />
+          <text x="341" y="124" fill="#10b981" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">**meta → dict</text>
+          <text x="341" y="150" fill="#ffffff" fontSize="9.5" textAnchor="middle" fontFamily="monospace">{'{Track: "CS"}'}</text>
+        </DiagramFrame>
+      );
+
+    case 'py-matrix-operations':
+      return (
+        <DiagramFrame accent="#38bdf8" title="2D Matrix Dot-Product & Transpose Indexing">
+          <rect x="22" y="44" width="96" height="84" rx="7" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.4" />
+          <text x="70" y="64" fill="#38bdf8" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Matrix A</text>
+          <text x="70" y="90" fill="#facc15" fontSize="12" fontWeight="bold" textAnchor="middle" fontFamily="monospace">[ 1   2 ]</text>
+          <text x="70" y="110" fill="#94a3b8" fontSize="12" textAnchor="middle" fontFamily="monospace">[ 3   4 ]</text>
+          <text x="132" y="92" fill="#f8fafc" fontSize="14" fontWeight="bold" textAnchor="middle">×</text>
+          <rect x="146" y="44" width="96" height="84" rx="7" fill="#1e293b" stroke="#10b981" strokeWidth="1.4" />
+          <text x="194" y="64" fill="#10b981" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Matrix B</text>
+          <text x="194" y="90" fill="#facc15" fontSize="12" fontWeight="bold" textAnchor="middle" fontFamily="monospace">[ 5 ] 6</text>
+          <text x="194" y="110" fill="#facc15" fontSize="12" fontWeight="bold" textAnchor="middle" fontFamily="monospace">[ 7 ] 8</text>
+          <path d="M 248 86 L 278 86" stroke="#f59e0b" strokeWidth="2" markerEnd="url(#py-arr-amb)" />
+          <rect x="284" y="44" width="114" height="84" rx="7" fill="#064e3b" stroke="#10b981" strokeWidth="1.4" />
+          <text x="341" y="64" fill="#a7f3d0" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Product C</text>
+          <text x="341" y="90" fill="#ffffff" fontSize="12" fontWeight="bold" textAnchor="middle" fontFamily="monospace">[ 19  22 ]</text>
+          <text x="341" y="110" fill="#ffffff" fontSize="12" textAnchor="middle" fontFamily="monospace">[ 43  50 ]</text>
+          <rect x="22" y="140" width="376" height="38" rx="6" fill="#0f172a" stroke="#f59e0b" strokeWidth="1.2" />
+          <text x="210" y="163" fill="#facc15" fontSize="10" textAnchor="middle" fontFamily="monospace">C[0][0] = 1×5 + 2×7 = 19  |  Transpose swaps T[c][r] = A[r][c]</text>
+        </DiagramFrame>
+      );
+
+    case 'py-set-operations':
+      return (
+        <DiagramFrame accent="#10b981" title="Hash-Backed Set Venn Algebra">
+          <circle cx="155" cy="96" r="56" fill="#38bdf8" fillOpacity="0.18" stroke="#38bdf8" strokeWidth="2" />
+          <circle cx="245" cy="96" r="56" fill="#10b981" fillOpacity="0.18" stroke="#10b981" strokeWidth="2" />
+          <text x="122" y="88" fill="#38bdf8" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Set A</text>
+          <text x="122" y="106" fill="#f8fafc" fontSize="10" textAnchor="middle" fontFamily="monospace">A - B</text>
+          <text x="200" y="94" fill="#facc15" fontSize="11" fontWeight="bold" textAnchor="middle" fontFamily="monospace">A &amp; B</text>
+          <text x="278" y="88" fill="#10b981" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Set B</text>
+          <text x="278" y="106" fill="#f8fafc" fontSize="10" textAnchor="middle" fontFamily="monospace">B - A</text>
+          <rect x="20" y="158" width="380" height="24" rx="5" fill="#1e293b" />
+          <text x="210" y="174" fill="#e2e8f0" fontSize="9.5" textAnchor="middle" fontFamily="monospace">Union: A|B  |  Both: A&amp;B  |  Only A: A-B  |  SymDiff: A^B</text>
+        </DiagramFrame>
+      );
+
+    case 'py-dict-frequency':
+      return (
+        <DiagramFrame accent="#f59e0b" title="O(1) Dictionary Frequency Counting">
+          <rect x="20" y="42" width="130" height="132" rx="7" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.3" />
+          <text x="85" y="62" fill="#38bdf8" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Word Stream</text>
+          <text x="85" y="88" fill="#f8fafc" fontSize="10" textAnchor="middle" fontFamily="monospace">&quot;python&quot;</text>
+          <text x="85" y="108" fill="#94a3b8" fontSize="10" textAnchor="middle" fontFamily="monospace">&quot;is&quot;</text>
+          <text x="85" y="128" fill="#f8fafc" fontSize="10" textAnchor="middle" fontFamily="monospace">&quot;python&quot;</text>
+          <text x="85" y="148" fill="#94a3b8" fontSize="10" textAnchor="middle" fontFamily="monospace">&quot;fast&quot;</text>
+          <path d="M 154 106 L 194 106" stroke="#f59e0b" strokeWidth="2" markerEnd="url(#py-arr-amb)" />
+          <text x="174" y="96" fill="#facc15" fontSize="8.5" textAnchor="middle" fontFamily="monospace">.get()</text>
+          <rect x="200" y="42" width="200" height="132" rx="7" fill="#0f172a" stroke="#f59e0b" strokeWidth="1.4" />
+          <text x="300" y="62" fill="#facc15" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">freq[w] = freq.get(w, 0) + 1</text>
+          <text x="220" y="92" fill="#10b981" fontSize="11" fontWeight="bold" fontFamily="monospace">&quot;python&quot; : 2</text>
+          <text x="220" y="116" fill="#f8fafc" fontSize="11" fontFamily="monospace">&quot;is&quot;     : 1</text>
+          <text x="220" y="140" fill="#f8fafc" fontSize="11" fontFamily="monospace">&quot;fast&quot;   : 1</text>
+          <text x="300" y="164" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">Safe: never throws KeyError</text>
+        </DiagramFrame>
+      );
+
+    case 'py-lambda-map-filter':
+      return (
+        <DiagramFrame accent="#a78bfa" title="Functional Stream Pipeline: filter → map → reduce">
+          <rect x="18" y="48" width="84" height="58" rx="6" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.3" />
+          <text x="60" y="68" fill="#38bdf8" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Data</text>
+          <text x="60" y="88" fill="#ffffff" fontSize="10" textAnchor="middle" fontFamily="monospace">[35,82,91]</text>
+          <path d="M 104 77 L 122 77" stroke="#f59e0b" strokeWidth="1.8" markerEnd="url(#py-arr-amb)" />
+          <rect x="126" y="48" width="86" height="58" rx="6" fill="#1e293b" stroke="#f59e0b" strokeWidth="1.3" />
+          <text x="169" y="68" fill="#facc15" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">filter(≥40)</text>
+          <text x="169" y="88" fill="#ffffff" fontSize="10" textAnchor="middle" fontFamily="monospace">[82, 91]</text>
+          <path d="M 214 77 L 232 77" stroke="#a78bfa" strokeWidth="1.8" markerEnd="url(#py-arr-purp)" />
+          <rect x="236" y="48" width="82" height="58" rx="6" fill="#1e293b" stroke="#a78bfa" strokeWidth="1.3" />
+          <text x="277" y="68" fill="#c4b5fd" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">map(+5)</text>
+          <text x="277" y="88" fill="#ffffff" fontSize="10" textAnchor="middle" fontFamily="monospace">[87, 96]</text>
+          <path d="M 320 77 L 336 77" stroke="#10b981" strokeWidth="1.8" markerEnd="url(#py-arr-em)" />
+          <rect x="340" y="48" width="64" height="58" rx="6" fill="#064e3b" stroke="#10b981" strokeWidth="1.3" />
+          <text x="372" y="68" fill="#a7f3d0" fontSize="9" fontWeight="bold" textAnchor="middle" fontFamily="monospace">reduce</text>
+          <text x="372" y="89" fill="#ffffff" fontSize="12" fontWeight="bold" textAnchor="middle" fontFamily="monospace">183</text>
+          <rect x="18" y="124" width="386" height="52" rx="6" fill="#0f172a" stroke="#334155" strokeWidth="1" />
+          <text x="211" y="146" fill="#cbd5e1" fontSize="9.5" textAnchor="middle" fontFamily="monospace">zip(names, marks) pairs parallel sequences lazily</text>
+          <text x="211" y="164" fill="#94a3b8" fontSize="9" textAnchor="middle" fontFamily="monospace">Wrap iterators in list(...) to materialize items</text>
+        </DiagramFrame>
+      );
+
+    case 'py-generators-decorators':
+      return (
+        <DiagramFrame accent="#a78bfa" title="@decorator Wrapper & yield Suspend/Resume">
+          <rect x="22" y="38" width="180" height="138" rx="8" fill="#1e293b" stroke="#a78bfa" strokeWidth="1.5" />
+          <text x="112" y="57" fill="#c4b5fd" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">@announce Decorator</text>
+          <rect x="36" y="68" width="152" height="94" rx="6" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.2" />
+          <text x="112" y="86" fill="#38bdf8" fontSize="9" textAnchor="middle" fontFamily="monospace">1. Log before call</text>
+          <rect x="52" y="96" width="120" height="32" rx="5" fill="#1e293b" stroke="#10b981" strokeWidth="1.2" />
+          <text x="112" y="116" fill="#10b981" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">fn(*args, **kwargs)</text>
+          <text x="112" y="148" fill="#94a3b8" fontSize="9" textAnchor="middle" fontFamily="monospace">2. Return inner result</text>
+
+          <rect x="218" y="38" width="180" height="138" rx="8" fill="#1e293b" stroke="#f59e0b" strokeWidth="1.5" />
+          <text x="308" y="57" fill="#facc15" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">yield Generator</text>
+          <text x="308" y="84" fill="#f8fafc" fontSize="9.5" textAnchor="middle" fontFamily="monospace">next(g) → 0  (pause)</text>
+          <text x="308" y="106" fill="#f8fafc" fontSize="9.5" textAnchor="middle" fontFamily="monospace">next(g) → 1  (resume)</text>
+          <text x="308" y="128" fill="#f8fafc" fontSize="9.5" textAnchor="middle" fontFamily="monospace">next(g) → 1  (resume)</text>
+          <text x="308" y="158" fill="#10b981" fontSize="9" fontWeight="bold" textAnchor="middle" fontFamily="monospace">O(1) RAM lazy stream</text>
+        </DiagramFrame>
+      );
+
+    case 'py-string-vowel-anagram':
+      return (
+        <DiagramFrame accent="#38bdf8" title="Character Classifier & Sorted Anagram Test">
+          <rect x="22" y="38" width="376" height="58" rx="7" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.3" />
+          <text x="210" y="58" fill="#38bdf8" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Scan Each Character (ch.lower())</text>
+          <text x="210" y="80" fill="#f8fafc" fontSize="10" textAnchor="middle" fontFamily="monospace">in &quot;aeiou&quot; → Vowel  |  isalpha() → Consonant  |  isdigit() → Digit</text>
+          <rect x="22" y="108" width="160" height="68" rx="7" fill="#0f172a" stroke="#f59e0b" strokeWidth="1.3" />
+          <text x="102" y="129" fill="#facc15" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">&quot;Listen&quot; → sorted()</text>
+          <text x="102" y="154" fill="#ffffff" fontSize="10" textAnchor="middle" fontFamily="monospace">[&apos;e&apos;,&apos;i&apos;,&apos;l&apos;,&apos;n&apos;,&apos;s&apos;,&apos;t&apos;]</text>
+          <text x="208" y="146" fill="#10b981" fontSize="14" fontWeight="bold" textAnchor="middle">==</text>
+          <rect x="234" y="108" width="164" height="68" rx="7" fill="#0f172a" stroke="#10b981" strokeWidth="1.3" />
+          <text x="316" y="129" fill="#10b981" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">&quot;Silent&quot; → sorted()</text>
+          <text x="316" y="154" fill="#ffffff" fontSize="10" textAnchor="middle" fontFamily="monospace">[&apos;e&apos;,&apos;i&apos;,&apos;l&apos;,&apos;n&apos;,&apos;s&apos;,&apos;t&apos;]</text>
+        </DiagramFrame>
+      );
+
+    case 'py-insertion-merge-sort':
+      return (
+        <DiagramFrame accent="#10b981" title="Divide-and-Conquer Merge Sort Tree">
+          <rect x="130" y="34" width="160" height="28" rx="5" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.3" />
+          <text x="210" y="52" fill="#ffffff" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">[38, 27, 43, 3]</text>
+          <path d="M 165 62 L 105 84" stroke="#f59e0b" strokeWidth="1.5" markerEnd="url(#py-arr-amb)" />
+          <path d="M 255 62 L 315 84" stroke="#f59e0b" strokeWidth="1.5" markerEnd="url(#py-arr-amb)" />
+          <rect x="45" y="88" width="120" height="26" rx="5" fill="#0f172a" stroke="#f59e0b" strokeWidth="1.2" />
+          <text x="105" y="105" fill="#facc15" fontSize="10" textAnchor="middle" fontFamily="monospace">[27, 38]</text>
+          <rect x="255" y="88" width="120" height="26" rx="5" fill="#0f172a" stroke="#f59e0b" strokeWidth="1.2" />
+          <text x="315" y="105" fill="#facc15" fontSize="10" textAnchor="middle" fontFamily="monospace">[3, 43]</text>
+          <path d="M 105 114 L 165 138" stroke="#10b981" strokeWidth="1.7" markerEnd="url(#py-arr-em)" />
+          <path d="M 315 114 L 255 138" stroke="#10b981" strokeWidth="1.7" markerEnd="url(#py-arr-em)" />
+          <rect x="115" y="142" width="190" height="34" rx="6" fill="#064e3b" stroke="#10b981" strokeWidth="1.4" />
+          <text x="210" y="163" fill="#ffffff" fontSize="11" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Merged: [3, 27, 38, 43]</text>
+        </DiagramFrame>
+      );
+
+    case 'py-recursion-basics':
+      return (
+        <DiagramFrame accent="#a78bfa" title="Recursive Call Stack Push & Base-Case Unwind">
+          <rect x="28" y="38" width="175" height="32" rx="5" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.3" />
+          <text x="115" y="58" fill="#38bdf8" fontSize="10" textAnchor="middle" fontFamily="monospace">fib(3) = fib(2)+fib(1)</text>
+          <rect x="28" y="78" width="175" height="32" rx="5" fill="#1e293b" stroke="#a78bfa" strokeWidth="1.3" />
+          <text x="115" y="98" fill="#c4b5fd" fontSize="10" textAnchor="middle" fontFamily="monospace">fib(2) = fib(1)+fib(0)</text>
+          <rect x="28" y="118" width="175" height="32" rx="5" fill="#064e3b" stroke="#10b981" strokeWidth="1.4" />
+          <text x="115" y="138" fill="#ffffff" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Base: fib(1)=1, fib(0)=0</text>
+          <path d="M 212 134 L 245 134" stroke="#10b981" strokeWidth="2" markerEnd="url(#py-arr-em)" />
+          <rect x="250" y="42" width="146" height="122" rx="7" fill="#0f172a" stroke="#f59e0b" strokeWidth="1.3" />
+          <text x="323" y="64" fill="#facc15" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Stack Rules</text>
+          <text x="323" y="92" fill="#e2e8f0" fontSize="9.5" textAnchor="middle" fontFamily="monospace">1. Base case stops</text>
+          <text x="323" y="112" fill="#e2e8f0" fontSize="9.5" textAnchor="middle" fontFamily="monospace">2. Frame per call</text>
+          <text x="323" y="134" fill="#f43f5e" fontSize="9" textAnchor="middle" fontFamily="monospace">No base → RecursionError</text>
+        </DiagramFrame>
+      );
+
+    case 'py-recursion-gcd-hanoi':
+      return (
+        <DiagramFrame accent="#f59e0b" title="Towers of Hanoi (3 Peg Recursive Transfer)">
+          {[
+            { label: 'Peg A (Src)', x: 24, disks: true },
+            { label: 'Peg B (Aux)', x: 152, disks: false },
+            { label: 'Peg C (Dst)', x: 280, disks: false },
+          ].map(p => (
+            <g key={p.label}>
+              <rect x={p.x} y="42" width="116" height="92" rx="7" fill="#1e293b" stroke="#334155" strokeWidth="1.2" />
+              <line x1={p.x + 58} y1="64" x2={p.x + 58} y2="120" stroke="#64748b" strokeWidth="3" />
+              <text x={p.x + 58} y="56" fill="#94a3b8" fontSize="9" fontWeight="bold" textAnchor="middle" fontFamily="monospace">{p.label}</text>
+              {p.disks && (
+                <>
+                  <rect x={p.x + 40} y="82" width="36" height="10" rx="3" fill="#38bdf8" />
+                  <rect x={p.x + 30} y="95" width="56" height="10" rx="3" fill="#f59e0b" />
+                  <rect x={p.x + 20} y="108" width="76" height="10" rx="3" fill="#10b981" />
+                </>
+              )}
+            </g>
+          ))}
+          <rect x="24" y="144" width="372" height="36" rx="6" fill="#0f172a" stroke="#f59e0b" strokeWidth="1.2" />
+          <text x="210" y="166" fill="#facc15" fontSize="9.5" textAnchor="middle" fontFamily="monospace">hanoi(n-1, A→B)  ▶  Disk n: A→C  ▶  hanoi(n-1, B→C)  [2ⁿ-1 moves]</text>
+        </DiagramFrame>
+      );
+
+    case 'py-regex-validation':
+      return (
+        <DiagramFrame accent="#38bdf8" title="Regex Engine Token Matching (re.fullmatch)">
+          <rect x="24" y="38" width="372" height="36" rx="6" fill="#1e293b" stroke="#a78bfa" strokeWidth="1.4" />
+          <text x="210" y="60" fill="#c4b5fd" fontSize="11" fontWeight="bold" textAnchor="middle" fontFamily="monospace">r&quot;^[6-9]\d{'{'}9{'}'}$&quot;</text>
+          <path d="M 110 76 L 85 102" stroke="#38bdf8" strokeWidth="1.6" markerEnd="url(#py-arr-sky)" />
+          <path d="M 270 76 L 295 102" stroke="#10b981" strokeWidth="1.6" markerEnd="url(#py-arr-em)" />
+          <rect x="24" y="108" width="168" height="66" rx="7" fill="#064e3b" stroke="#10b981" strokeWidth="1.4" />
+          <text x="108" y="129" fill="#a7f3d0" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">&quot;9876543210&quot;</text>
+          <text x="108" y="152" fill="#ffffff" fontSize="11" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Match ✓ (10 digits)</text>
+          <rect x="212" y="108" width="184" height="66" rx="7" fill="#7f1d1d" stroke="#f43f5e" strokeWidth="1.4" />
+          <text x="304" y="129" fill="#fecdd3" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">&quot;1234567890&quot;</text>
+          <text x="304" y="152" fill="#ffffff" fontSize="11" fontWeight="bold" textAnchor="middle" fontFamily="monospace">None ✗ (starts 1)</text>
+        </DiagramFrame>
+      );
+
+    case 'py-exceptions':
+      return (
+        <DiagramFrame accent="#f43f5e" title="try → except → else → finally Execution Path">
+          <rect x="24" y="42" width="110" height="54" rx="6" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.4" />
+          <text x="79" y="64" fill="#38bdf8" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">try:</text>
+          <text x="79" y="82" fill="#f8fafc" fontSize="9.5" textAnchor="middle" fontFamily="monospace">res = a / b</text>
+          <path d="M 136 55 L 178 55" stroke="#f43f5e" strokeWidth="1.8" markerEnd="url(#py-arr-rose)" />
+          <path d="M 136 82 L 178 106" stroke="#10b981" strokeWidth="1.8" markerEnd="url(#py-arr-em)" />
+          <rect x="184" y="36" width="116" height="44" rx="6" fill="#7f1d1d" stroke="#f43f5e" strokeWidth="1.3" />
+          <text x="242" y="54" fill="#fecdd3" fontSize="9" fontWeight="bold" textAnchor="middle" fontFamily="monospace">On Error:</text>
+          <text x="242" y="70" fill="#ffffff" fontSize="9.5" textAnchor="middle" fontFamily="monospace">except ZeroDiv</text>
+          <rect x="184" y="88" width="116" height="44" rx="6" fill="#064e3b" stroke="#10b981" strokeWidth="1.3" />
+          <text x="242" y="106" fill="#a7f3d0" fontSize="9" fontWeight="bold" textAnchor="middle" fontFamily="monospace">No Error:</text>
+          <text x="242" y="122" fill="#ffffff" fontSize="9.5" textAnchor="middle" fontFamily="monospace">else: runs</text>
+          <rect x="24" y="142" width="372" height="38" rx="6" fill="#1e293b" stroke="#f59e0b" strokeWidth="1.4" />
+          <text x="210" y="165" fill="#facc15" fontSize="10.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">finally: ALWAYS executes (cleanup)</text>
+        </DiagramFrame>
+      );
+
+    case 'py-custom-exceptions':
+      return (
+        <DiagramFrame accent="#f43f5e" title="Raising & Catching Custom Exception Classes">
+          <rect x="22" y="38" width="174" height="58" rx="7" fill="#1e293b" stroke="#a78bfa" strokeWidth="1.4" />
+          <text x="109" y="58" fill="#c4b5fd" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Class Hierarchy</text>
+          <text x="109" y="80" fill="#f8fafc" fontSize="9.5" textAnchor="middle" fontFamily="monospace">InsufficientBalance(Exception)</text>
+          <path d="M 198 67 L 238 67" stroke="#f43f5e" strokeWidth="2" markerEnd="url(#py-arr-rose)" />
+          <rect x="244" y="38" width="154" height="58" rx="7" fill="#7f1d1d" stroke="#f43f5e" strokeWidth="1.4" />
+          <text x="321" y="58" fill="#fecdd3" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">amt &gt; balance</text>
+          <text x="321" y="80" fill="#ffffff" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">raise CustomError</text>
+          <rect x="22" y="114" width="376" height="62" rx="7" fill="#064e3b" stroke="#10b981" strokeWidth="1.4" />
+          <text x="210" y="137" fill="#a7f3d0" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Caller Handler: except InsufficientBalanceError as e:</text>
+          <text x="210" y="158" fill="#ffffff" fontSize="10" textAnchor="middle" fontFamily="monospace">Catches domain failure cleanly &amp; keeps app alive</text>
+        </DiagramFrame>
+      );
+
+    case 'py-file-word-count':
+      return (
+        <DiagramFrame accent="#38bdf8" title="Context Manager File Stream (with open)">
+          <rect x="22" y="42" width="112" height="126" rx="7" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.4" />
+          <text x="78" y="62" fill="#38bdf8" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">sample.txt</text>
+          <text x="78" y="90" fill="#cbd5e1" fontSize="9.5" textAnchor="middle" fontFamily="monospace">Line 1 text</text>
+          <text x="78" y="110" fill="#cbd5e1" fontSize="9.5" textAnchor="middle" fontFamily="monospace">Line 2 text</text>
+          <text x="78" y="130" fill="#cbd5e1" fontSize="9.5" textAnchor="middle" fontFamily="monospace">Line 3 text</text>
+          <path d="M 136 105 L 166 105" stroke="#10b981" strokeWidth="2" markerEnd="url(#py-arr-em)" />
+          <rect x="172" y="42" width="118" height="126" rx="7" fill="#0f172a" stroke="#10b981" strokeWidth="1.4" />
+          <text x="231" y="62" fill="#10b981" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">with open() as f</text>
+          <text x="231" y="92" fill="#f8fafc" fontSize="9.5" textAnchor="middle" fontFamily="monospace">for line in f:</text>
+          <text x="231" y="114" fill="#facc15" fontSize="9.5" textAnchor="middle" fontFamily="monospace">O(1) RAM stream</text>
+          <text x="231" y="148" fill="#10b981" fontSize="9" textAnchor="middle" fontFamily="monospace">auto f.close() ✓</text>
+          <rect x="302" y="42" width="98" height="126" rx="7" fill="#1e293b" stroke="#f59e0b" strokeWidth="1.4" />
+          <text x="351" y="62" fill="#facc15" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Counters</text>
+          <text x="351" y="92" fill="#ffffff" fontSize="10" textAnchor="middle" fontFamily="monospace">Lines: 3</text>
+          <text x="351" y="116" fill="#ffffff" fontSize="10" textAnchor="middle" fontFamily="monospace">Words: 12</text>
+          <text x="351" y="140" fill="#ffffff" fontSize="10" textAnchor="middle" fontFamily="monospace">Chars: 84</text>
+        </DiagramFrame>
+      );
+
+    case 'py-oop-encapsulation-operator':
+      return (
+        <DiagramFrame accent="#a78bfa" title="@property Guard & __add__ Operator Hook">
+          <rect x="20" y="40" width="184" height="136" rx="7" fill="#1e293b" stroke="#a78bfa" strokeWidth="1.4" />
+          <text x="112" y="60" fill="#c4b5fd" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Encapsulation (@property)</text>
+          <text x="112" y="88" fill="#f8fafc" fontSize="10" textAnchor="middle" fontFamily="monospace">w.balance = -50</text>
+          <text x="112" y="112" fill="#f43f5e" fontSize="9.5" textAnchor="middle" fontFamily="monospace">Blocked → ValueError</text>
+          <text x="112" y="142" fill="#10b981" fontSize="9.5" textAnchor="middle" fontFamily="monospace">Protects __balance</text>
+
+          <rect x="216" y="40" width="184" height="136" rx="7" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.4" />
+          <text x="308" y="60" fill="#38bdf8" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Operator Overloading</text>
+          <text x="308" y="90" fill="#facc15" fontSize="11" fontWeight="bold" textAnchor="middle" fontFamily="monospace">v1 + v2</text>
+          <text x="308" y="114" fill="#94a3b8" fontSize="9.5" textAnchor="middle" fontFamily="monospace">calls v1.__add__(v2)</text>
+          <text x="308" y="144" fill="#10b981" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">→ Vector(6, 4)</text>
+        </DiagramFrame>
+      );
+
+    case 'py-oop-multiple-inheritance':
+      return (
+        <DiagramFrame accent="#10b981" title="Diamond Hierarchy & C3 MRO Order">
+          <rect x="155" y="34" width="110" height="28" rx="6" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.4" />
+          <text x="210" y="52" fill="#38bdf8" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Device</text>
+          <path d="M 180 62 L 115 84" stroke="#94a3b8" strokeWidth="1.4" />
+          <path d="M 240 62 L 305 84" stroke="#94a3b8" strokeWidth="1.4" />
+          <rect x="55" y="84" width="116" height="28" rx="6" fill="#1e293b" stroke="#f59e0b" strokeWidth="1.3" />
+          <text x="113" y="102" fill="#facc15" fontSize="10" textAnchor="middle" fontFamily="monospace">Phone</text>
+          <rect x="249" y="84" width="116" height="28" rx="6" fill="#1e293b" stroke="#a78bfa" strokeWidth="1.3" />
+          <text x="307" y="102" fill="#c4b5fd" fontSize="10" textAnchor="middle" fontFamily="monospace">Camera</text>
+          <path d="M 113 112 L 180 132" stroke="#10b981" strokeWidth="1.5" />
+          <path d="M 307 112 L 240 132" stroke="#10b981" strokeWidth="1.5" />
+          <rect x="95" y="132" width="230" height="26" rx="6" fill="#064e3b" stroke="#10b981" strokeWidth="1.4" />
+          <text x="210" y="149" fill="#ffffff" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Smartphone(Phone, Camera)</text>
+          <text x="210" y="178" fill="#10b981" fontSize="9" fontWeight="bold" textAnchor="middle" fontFamily="monospace">MRO: Smartphone → Phone → Camera → Device → object</text>
+        </DiagramFrame>
       );
 
     default:

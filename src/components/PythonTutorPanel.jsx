@@ -466,7 +466,7 @@ export default function PythonTutorPanel({ onClose, onApplyToEditor }) {
         const matchesLevel = selectedLevel === 0 || topic.levelNum === selectedLevel;
         return matchesSearch && matchesLevel;
       })
-      .sort((a, b) => a.levelNum - b.levelNum);
+      .sort((a, b) => (a.levelNum - b.levelNum) || ((a.order ?? 999) - (b.order ?? 999)));
   }, [searchQuery, selectedLevel]);
 
   // Step 2 Quiz submission
@@ -717,7 +717,9 @@ ${codeText}
   // Navigate to next topic when done
   const handleNextTopic = () => {
     setShowCompletionModal(false);
-    const topicListArray = Object.keys(PYTHON_CURRICULUM);
+    const topicListArray = Object.values(PYTHON_CURRICULUM)
+      .sort((a, b) => (a.levelNum - b.levelNum) || ((a.order ?? 999) - (b.order ?? 999)))
+      .map(t => t.id);
     const currIdx = topicListArray.indexOf(selectedTopicId);
     if (currIdx !== -1 && currIdx < topicListArray.length - 1) {
       selectTopic(topicListArray[currIdx + 1]);
