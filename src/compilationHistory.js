@@ -47,6 +47,11 @@ function stripAnsi(str) {
     .replace(/\x1b/g, '');
 }
 
+function sortNewestFirst(entries) {
+  if (!Array.isArray(entries)) return [];
+  return [...entries].sort((a, b) => (Number(b?.timestamp) || 0) - (Number(a?.timestamp) || 0));
+}
+
 function getStorageKey(lang = 'c') {
   return `${STORAGE_KEY_PREFIX}${lang || 'c'}`;
 }
@@ -60,14 +65,14 @@ function loadFromStorage(lang = 'c') {
       const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
       if (legacyRaw) {
         try {
-          const parsed = JSON.parse(legacyRaw);
+          const parsed = sortNewestFirst(JSON.parse(legacyRaw)).slice(0, MAX_ENTRIES);
           saveToStorage(parsed, 'c');
           return parsed;
         } catch {}
       }
     }
     if (!raw) return [];
-    return JSON.parse(raw);
+    return sortNewestFirst(JSON.parse(raw)).slice(0, MAX_ENTRIES);
   } catch {
     return [];
   }
@@ -136,7 +141,7 @@ function createHistoryStore() {
         killed: entry.killed ?? false,
       };
 
-      entriesByLang[lang] = [newEntry, ...entriesByLang[lang]].slice(0, MAX_ENTRIES);
+      entriesByLang[lang] = sortNewestFirst([newEntry, ...entriesByLang[lang]]).slice(0, MAX_ENTRIES);
       saveToStorage(entriesByLang[lang], lang);
       notify();
     },
