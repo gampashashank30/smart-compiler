@@ -179,7 +179,7 @@ function RankBadge({ rank }) {
 }
 
 // ─── Common Mistakes card (clickable) ────────────────────────────────────────
-function MistakeCard({ type, count, rank, maxCount, isSelected, onSelect, animDelay = 0, hoveredType, onHover, language = 'c', improvementPct = null }) {
+function MistakeCard({ type, count, rank, maxCount, isSelected, onSelect, animDelay = 0, hoveredType, onHover, language = 'c' }) {
   const meta = ERROR_TYPES[type] ?? { icon: '?', color: '#6b7280', bg: '#f9fafb' };
   const pct  = maxCount > 0 ? (count / maxCount) * 100 : 0;
   const tips = getTips(type, language);
@@ -549,30 +549,6 @@ export default function BugTrackerPanel({ onClose, selectedLanguage = 'c' }) {
                 </div>
               </Section>
 
-              {/* ── Improvement Banner ────────────────── */}
-              {stats.improvement?.hasData && stats.improvement.topImprovement && (
-                <div style={{
-                  background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(6, 182, 212, 0.08))',
-                  border: '1px solid rgba(16, 185, 129, 0.3)',
-                  borderRadius: 12,
-                  padding: '12px 16px',
-                  marginBottom: 16,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 12,
-                }}>
-                  <span style={{ fontSize: '1.4rem' }}>📈</span>
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: '0.85rem', color: '#059669' }}>
-                      Skill Improvement Detected!
-                    </div>
-                    <div style={{ fontSize: '0.78rem', color: '#334155', marginTop: 2 }}>
-                      {stats.improvement.topImprovement.text} in recent runs (dropped from {stats.improvement.topImprovement.prevPct}% to {stats.improvement.topImprovement.recentPct}%).
-                    </div>
-                  </div>
-                </div>
-              )}
-
               {/* ── 2. Donut chart ────────────────────── */}
               {errors > 0 && (
                 <Section title="Error Breakdown">
@@ -620,9 +596,7 @@ export default function BugTrackerPanel({ onClose, selectedLanguage = 'c' }) {
                     </p>
                   </div>
                   <div className={styles.mistakesGrid}>
-                    {sortedTypes.map(([type, count], i) => {
-                      const imp = stats.improvement?.byType?.find(t => t.type === type && t.improved);
-                      return (
+                    {sortedTypes.map(([type, count], i) => (
                         <MistakeCard
                           key={type}
                           type={type}
@@ -635,10 +609,8 @@ export default function BugTrackerPanel({ onClose, selectedLanguage = 'c' }) {
                           hoveredType={hoveredType}
                           onHover={setHoveredType}
                           language={selectedLanguage}
-                          improvementPct={imp ? imp.pctDecrease : null}
                         />
-                      );
-                    })}
+                    ))}
                   </div>
                 </Section>
               )}

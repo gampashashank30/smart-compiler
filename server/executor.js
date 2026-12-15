@@ -16,22 +16,27 @@
  */
 
 const { execFile, spawn } = require('child_process');
-const { promisify }       = require('util');
-const fs                  = require('fs');
-const https               = require('https');
-const os                  = require('os');
-const path                = require('path');
-const { v4: uuidv4 }      = require('uuid');
+const { promisify } = require('util');
+const fs = require('fs');
+const https = require('https');
+const os = require('os');
+const path = require('path');
+const { v4: uuidv4 } = require('uuid');
+const {
+  DOCKER_C_DIV_ZERO_FLAGS,
+  normalizeProcessExit,
+  probeGccDivZeroFlags,
+} = require('./process-exit-utils');
 
 const execFileAsync = promisify(execFile);
 
 // ── Constants ────────────────────────────────────────────────────────────────
-const DOCKER_IMAGE     = 'gcc-runner:latest';
-const EXEC_TIMEOUT_MS  = 10_000;   // 10 s — kills infinite loops
-const COMPILE_TIMEOUT  = 10_000;   // 10 s to compile
-const MEMORY_LIMIT     = '64m';    // 64 MB RAM per container
-const CPU_LIMIT        = '0.5';    // 0.5 CPU cores
-const PIDS_LIMIT       = '64';     // max processes inside container
+const DOCKER_IMAGE = 'gcc-runner:latest';
+const EXEC_TIMEOUT_MS = 10_000;   // 10 s — kills infinite loops
+const COMPILE_TIMEOUT = 10_000;   // 10 s to compile
+const MEMORY_LIMIT = '64m';    // 64 MB RAM per container
+const CPU_LIMIT = '0.5';    // 0.5 CPU cores
+const PIDS_LIMIT = '64';     // max processes inside container
 
 // Wandbox fallback — free, no API key, GCC head (latest), supports stdin
 // https://wandbox.org/  |  API docs: https://github.com/melpon/wandbox/blob/master/kennel2/API.rst
@@ -118,13 +123,13 @@ function resetDockerCache() {
  */
 async function runWithDocker(code, stdin) {
   const startTime = Date.now();
-  const runId     = uuidv4();
-  const baseTmp   = process.env.COMPILER_TMP_DIR || (process.platform === 'win32' ? os.tmpdir() : '/data/compiler-tmp');
-  const tmpDir    = path.join(baseTmp, `sc-${runId}`);
+  const runId = uuidv4();
+  const baseTmp = process.env.COMPILER_TMP_DIR || (process.platform === 'win32' ? os.tmpdir() : '/data/compiler-tmp');
+  const tmpDir = path.join(baseTmp, `sc-${runId}`);
 
   try {
     fs.mkdirSync(tmpDir, { recursive: true });
-    try { fs.chmodSync(tmpDir, 0o777); } catch {}
+    try { fs.chmodSync(tmpDir, 0o777); } catch { }
     const srcFile = path.join(tmpDir, 'main.c');
     fs.writeFileSync(srcFile, code, 'utf8');
 
@@ -133,31 +138,32 @@ async function runWithDocker(code, stdin) {
       tmpDir,
       [
         'sh', '-c',
-        'ulimit -f 20480 -v 65536; gcc /sandbox/main.c -Wall -Wextra -O3 -o /sandbox/prog -lm 2>&1; echo "::EXIT::$?"'
+        `ulimit -f 20480 -v 65536; gcc /sandbox/main.c -Wall -Wextra -O2 ${DOCKER_C_DIV_ZERO_FLAGS} -o /sandbox/prog -lm 2>&1; echo "::EXIT::$?"`
       ],
       '',              // no stdin for compilation
       COMPILE_TIMEOUT
     );
 
-    const compileLines  = compileResult.output.split('\n');
-    const exitMarker    = compileLines.findLast(l => l.startsWith('::EXIT::'));
+    const compileLines = compileResult.output.split('\n');
+    const exitMarker = compileLines.findLast(l => l.startsWith('::EXIT::'));
     const compileExitCode = exitMarker ? parseInt(exitMarker.replace('::EXIT::', ''), 10) : 1;
     const compileStderr = compileLines
       .filter(l => !l.startsWith('::EXIT::'))
       .join('\n')
       .trim();
 
-    if (compileExitCode !== 0) {
+    const hasDivByZeroDiag = /division by zero|\[-Wdiv-by-zero\]/i.test(compileStderr);
+    if (compileExitCode !== 0 || hasDivByZeroDiag) {
       return {
         success:      false,
         stdout:       '',
         stderr:       compileStderr || 'Compilation failed',
-        exitCode:     compileExitCode,
+        exitCode:     compileExitCode || 1,
         signal:       null,
         killed:       compileResult.killed,
         compileError: true,
-        timeMs:       Date.now() - startTime,
-        engine:       'docker',
+        timeMs: Date.now() - startTime,
+        engine: 'docker',
       };
     }
 
@@ -176,26 +182,33 @@ async function runWithDocker(code, stdin) {
       runtimeStderr = fs.readFileSync(stderrFile, 'utf8').trim();
     }
 
-    const runLines   = runResult.output.split('\n');
-    const runMarker  = runLines.findLast(l => l.startsWith('::EXIT::'));
-    const runExit    = runMarker ? parseInt(runMarker.replace('::EXIT::', ''), 10) : (runResult.killed ? 137 : 1);
-    const runStdout  = runLines
+    const runLines = runResult.output.split('\n');
+    const runMarker = runLines.findLast(l => l.startsWith('::EXIT::'));
+    const runExit = runMarker ? parseInt(runMarker.replace('::EXIT::', ''), 10) : (runResult.killed ? 137 : 1);
+    const runStdout = runLines
       .filter(l => !l.startsWith('::EXIT::'))
       .join('\n')
       .trimEnd();
 
     const fullStderr = [compileStderr, runtimeStderr].filter(Boolean).join('\n').trim();
+    const norm = normalizeProcessExit({
+      exitCode: runExit,
+      signal: runResult.signal,
+      killed: runResult.killed,
+      stderr: fullStderr,
+      stdout: runStdout,
+    });
 
     return {
-      success:      runExit === 0 && !runResult.killed,
+      success:      norm.success,
       stdout:       runStdout,
-      stderr:       fullStderr,
-      exitCode:     runExit,
-      signal:       runResult.signal,
-      killed:       runResult.killed,
+      stderr:       norm.stderr,
+      exitCode:     norm.exitCode,
+      signal:       norm.signal,
+      killed:       norm.killed,
       compileError: false,
-      timeMs:       Date.now() - startTime,
-      engine:       'docker',
+      timeMs: Date.now() - startTime,
+      engine: 'docker',
     };
 
   } finally {
@@ -233,9 +246,9 @@ function runDockerCommand(mountDir, command, stdin, timeoutMs) {
       ...command,
     ];
 
-    let output  = '';
-    let killed  = false;
-    let signal  = null;
+    let output = '';
+    let killed = false;
+    let signal = null;
     let timer;
 
     const proc = spawn('docker', args, { stdio: ['pipe', 'pipe', 'pipe'], env: getCleanEnv() });
@@ -284,7 +297,7 @@ function runDockerCommand(mountDir, command, stdin, timeoutMs) {
       proc.kill('SIGKILL');
       // Also force-kill the Docker container (belt and suspenders)
       try {
-        execFile('docker', ['kill', containerName], () => {});
+        execFile('docker', ['kill', containerName], () => { });
       } catch { /* ignore */ }
     }, timeoutMs);
   });
@@ -295,7 +308,7 @@ async function runWithWandbox(code, stdin, language = 'c') {
   let compiler = WANDBOX_COMPILER;
   let payloadCode = code;
   let options = 'warning,optimize';
-  let compilerRaw = '-lm';
+  let compilerRaw = `-lm ${DOCKER_C_DIV_ZERO_FLAGS}`;
 
   if (language === 'python') {
     compiler = 'cpython-3.12.7';
@@ -308,17 +321,27 @@ async function runWithWandbox(code, stdin, language = 'c') {
     compilerRaw = '';
   }
 
-  const body = {
-    compiler,
-    code: payloadCode,
-    stdin:   stdin || '',
+  const sendWandbox = async (rawFlags) => {
+    const body = {
+      compiler,
+      code: payloadCode,
+      stdin: stdin || '',
+    };
+    if (options) body.options = options;
+    if (rawFlags) body['compiler-option-raw'] = rawFlags;
+    return httpsPost(WANDBOX_URL, body, 20_000);
   };
-  if (options) body.options = options;
-  if (compilerRaw) body['compiler-option-raw'] = compilerRaw;
 
   let data;
   try {
-    data = await httpsPost(WANDBOX_URL, body, 20_000);
+    data = await sendWandbox(compilerRaw);
+    if (
+      language === 'c' &&
+      compilerRaw.includes('-fsanitize') &&
+      /unrecognized|unsupported/i.test(data?.compiler_error || '')
+    ) {
+      data = await sendWandbox('-lm -Werror=div-by-zero');
+    }
   } catch (err) {
     const msg = err.message === 'RATE_LIMITED'
       ? 'Execution service is busy. Try again in a moment.'
@@ -333,21 +356,45 @@ async function runWithWandbox(code, stdin, language = 'c') {
   const timeMs = Date.now() - startTime;
 
   const compilerMessage = (data.compiler_error || data.compiler_output || '').trim();
-  const exitCode        = parseInt(data.status ?? '0', 10);
-  const killed          = data.signal === 'Killed' || data.signal === 'TLE';
-  // Compile error = non-zero exit AND compiler produced error text AND no program output
-  const compileError    = exitCode !== 0 && !!(data.compiler_error || '').trim() && !data.program_output;
+  const rawExitCode     = parseInt(data.status ?? '0', 10);
+  const rawKilled       = data.signal === 'Killed' || data.signal === 'TLE';
+  const rawStdout       = (data.program_output || '').trimEnd();
+  // Compile error = non-zero exit (or div-by-zero diagnostic) AND compiler produced error text AND no program output
+  const hasDivByZeroDiag = language === 'c' && /division by zero|\[-Wdiv-by-zero\]/i.test(compilerMessage);
+  const compileError    = (rawExitCode !== 0 || hasDivByZeroDiag) && !!(data.compiler_error || compilerMessage) && !data.program_output;
+
+  if (compileError) {
+    return {
+      success:      false,
+      stdout:       '',
+      stderr:       compilerMessage || 'Compilation failed',
+      exitCode:     rawExitCode || 1,
+      signal:       data.signal || null,
+      killed:       false,
+      compileError: true,
+      timeMs,
+      engine:       'wandbox',
+    };
+  }
+
+  const norm = normalizeProcessExit({
+    exitCode: rawExitCode,
+    signal: data.signal,
+    killed: rawKilled,
+    stderr: compilerMessage,
+    stdout: rawStdout,
+  });
 
   return {
-    success:      exitCode === 0 && !killed,
-    stdout:       (data.program_output || '').trimEnd(),
-    stderr:       compilerMessage,
-    exitCode,
-    signal:       data.signal || null,
-    killed,
-    compileError,
+    success:      norm.success,
+    stdout:       rawStdout,
+    stderr:       norm.stderr,
+    exitCode:     norm.exitCode,
+    signal:       norm.signal,
+    killed:       norm.killed,
+    compileError: false,
     timeMs,
-    engine:       'wandbox',
+    engine: 'wandbox',
   };
 }
 
@@ -374,26 +421,28 @@ async function isLocalGccReady() {
 
 async function runWithLocalGcc(code, stdin) {
   const startTime = Date.now();
-  const runId     = uuidv4();
-  const baseTmp   = process.env.COMPILER_TMP_DIR || os.tmpdir();
-  const tmpDir    = path.join(baseTmp, `sc-local-${runId}`);
+  const runId = uuidv4();
+  const baseTmp = process.env.COMPILER_TMP_DIR || os.tmpdir();
+  const tmpDir = path.join(baseTmp, `sc-local-${runId}`);
 
   try {
     fs.mkdirSync(tmpDir, { recursive: true });
-    const srcFile  = path.join(tmpDir, 'main.c');
-    const outFile  = path.join(tmpDir, 'prog');
-    const errFile  = path.join(tmpDir, 'stderr.txt');
+    const srcFile = path.join(tmpDir, 'main.c');
+    const outFile = path.join(tmpDir, 'prog');
+    const errFile = path.join(tmpDir, 'stderr.txt');
     fs.writeFileSync(srcFile, code, 'utf8');
 
     // ── Step 1: Compile ────────────────────────────────────────────
     let compileOut = '';
-    let compileOk  = false;
+    let compileOk = false;
     let compileKilled = false;
+    const divZeroFlags = await probeGccDivZeroFlags(execFileAsync, getCleanEnv());
+    const optFlag = divZeroFlags.some(f => f.startsWith('-fsanitize=')) ? '-O2' : '-O0';
 
     await new Promise((resolve) => {
       const proc = spawn(
         'gcc',
-        [srcFile, '-Wall', '-Wextra', '-O2', '-o', outFile, '-lm'],
+        [srcFile, '-Wall', '-Wextra', optFlag, ...divZeroFlags, '-o', outFile, '-lm'],
         { stdio: ['ignore', 'pipe', 'pipe'], env: getCleanEnv() }
       );
       proc.stdout.on('data', d => { compileOut += d.toString(); });
@@ -421,7 +470,7 @@ async function runWithLocalGcc(code, stdin) {
       .replace(/\/[^:]+main\.c/g, 'main.c')
       .trim();
 
-    if (compileKilled || !compileOk) {
+    if (compileKilled || !compileOk || /division by zero|\[-Wdiv-by-zero\]/i.test(compileMsg)) {
       return {
         success: false, stdout: '', stderr: compileMsg || 'Compilation failed',
         exitCode: 1, signal: null, killed: compileKilled, compileError: true,
@@ -430,11 +479,11 @@ async function runWithLocalGcc(code, stdin) {
     }
 
     // ── Step 2: Run ───────────────────────────────────────────────
-    let runStdout  = '';
-    let runStderr  = '';
-    let runExit    = 1;
-    let runKilled  = false;
-    let runSignal  = null;
+    let runStdout = '';
+    let runStderr = '';
+    let runExit = 1;
+    let runKilled = false;
+    let runSignal = null;
 
     await new Promise((resolve) => {
       const proc = spawn(outFile, [], {
@@ -463,7 +512,7 @@ async function runWithLocalGcc(code, stdin) {
 
       proc.on('close', (code, sig) => {
         clearTimeout(t);
-        runExit   = code ?? 1;
+        runExit = code ?? 1;
         runSignal = sig ?? null;
         if (code === 137 || sig === 'SIGKILL') runKilled = true;
         resolve();
@@ -476,16 +525,23 @@ async function runWithLocalGcc(code, stdin) {
     });
 
     const fullStderr = [compileMsg, runStderr].filter(Boolean).join('\n').trim();
+    const norm = normalizeProcessExit({
+      exitCode: runExit,
+      signal: runSignal,
+      killed: runKilled,
+      stderr: fullStderr,
+      stdout: runStdout,
+    });
     return {
-      success:      runExit === 0 && !runKilled,
+      success:      norm.success,
       stdout:       runStdout.trimEnd(),
-      stderr:       fullStderr,
-      exitCode:     runExit,
-      signal:       runSignal,
-      killed:       runKilled,
+      stderr:       norm.stderr,
+      exitCode:     norm.exitCode,
+      signal:       norm.signal,
+      killed:       norm.killed,
       compileError: false,
-      timeMs:       Date.now() - startTime,
-      engine:       'local-gcc',
+      timeMs: Date.now() - startTime,
+      engine: 'local-gcc',
     };
 
   } finally {
@@ -501,12 +557,12 @@ async function runWithLocalGcc(code, stdin) {
  */
 const DANGEROUS_PATTERNS = [
   { re: /\bsystem\s*\(/, label: 'system()' },
-  { re: /\bpopen\s*\(/,  label: 'popen()' },
+  { re: /\bpopen\s*\(/, label: 'popen()' },
   { re: /\bexecv[ep]?\s*\(/, label: 'execv/execvp/execve()' },
   { re: /\bexecl[ep]?\s*\(/, label: 'execl/execlp/execle()' },
   { re: /\bexecve\s*\(/, label: 'execve()' },
-  { re: /\bfork\s*\(/,   label: 'fork()' },
-  { re: /\bvfork\s*\(/,  label: 'vfork()' },
+  { re: /\bfork\s*\(/, label: 'fork()' },
+  { re: /\bvfork\s*\(/, label: 'vfork()' },
   { re: /\bshellcode\b/, label: 'shellcode' },
 ];
 
@@ -528,15 +584,15 @@ function checkDangerousCode(code, language = 'c') {
     for (const { re, label } of pyDangerous) {
       if (re.test(stripped)) {
         return {
-          success:      false,
-          stdout:       '',
-          stderr:       `This environment does not support \`${label}\`. System-level calls that spawn shell commands or delete system files are not allowed in this sandbox.\n\nNote: This is an intentional security restriction — not a bug in your code.`,
-          exitCode:     1,
-          signal:       null,
-          killed:       false,
+          success: false,
+          stdout: '',
+          stderr: `This environment does not support \`${label}\`. System-level calls that spawn shell commands or delete system files are not allowed in this sandbox.\n\nNote: This is an intentional security restriction — not a bug in your code.`,
+          exitCode: 1,
+          signal: null,
+          killed: false,
           compileError: false,
-          timeMs:       0,
-          engine:       'blocked',
+          timeMs: 0,
+          engine: 'blocked',
         };
       }
     }
@@ -552,15 +608,15 @@ function checkDangerousCode(code, language = 'c') {
     for (const { re, label } of javaDangerous) {
       if (re.test(stripped)) {
         return {
-          success:      false,
-          stdout:       '',
-          stderr:       `This environment does not support \`${label}\`. Process execution is not allowed in this sandbox.\n\nNote: This is an intentional security restriction — not a bug in your code.`,
-          exitCode:     1,
-          signal:       null,
-          killed:       false,
+          success: false,
+          stdout: '',
+          stderr: `This environment does not support \`${label}\`. Process execution is not allowed in this sandbox.\n\nNote: This is an intentional security restriction — not a bug in your code.`,
+          exitCode: 1,
+          signal: null,
+          killed: false,
           compileError: false,
-          timeMs:       0,
-          engine:       'blocked',
+          timeMs: 0,
+          engine: 'blocked',
         };
       }
     }
@@ -578,15 +634,15 @@ function checkDangerousCode(code, language = 'c') {
   for (const { re, label } of DANGEROUS_PATTERNS) {
     if (re.test(stripped)) {
       return {
-        success:      false,
-        stdout:       '',
-        stderr:       `This environment does not support \`${label}\`. System-level calls that spawn shell commands or processes are not allowed in this sandbox.\n\nNote: This is an intentional security restriction — not a bug in your code.`,
-        exitCode:     1,
-        signal:       null,
-        killed:       false,
+        success: false,
+        stdout: '',
+        stderr: `This environment does not support \`${label}\`. System-level calls that spawn shell commands or processes are not allowed in this sandbox.\n\nNote: This is an intentional security restriction — not a bug in your code.`,
+        exitCode: 1,
+        signal: null,
+        killed: false,
         compileError: false,
-        timeMs:       0,
-        engine:       'blocked',
+        timeMs: 0,
+        engine: 'blocked',
       };
     }
   }
@@ -595,14 +651,14 @@ function checkDangerousCode(code, language = 'c') {
 
 // ── Local Python Execution ───────────────────────────────────────────────────
 let _localPythonReady = null;
-let _localPythonBin   = 'python';
+let _localPythonBin = 'python';
 
 async function isLocalPythonReady() {
   if (_localPythonReady !== null) return _localPythonReady;
   for (const candidate of ['python3', 'python']) {
     try {
       await execFileAsync(candidate, ['--version'], { timeout: 3000 });
-      _localPythonBin   = candidate;
+      _localPythonBin = candidate;
       _localPythonReady = true;
       return true;
     } catch {
@@ -623,7 +679,7 @@ async function runWithLocalPython(code, stdin) {
 
     let runStdout = '';
     let runStderr = '';
-    let runExit   = 1;
+    let runExit = 1;
     let runKilled = false;
     let runSignal = null;
 
@@ -654,7 +710,7 @@ async function runWithLocalPython(code, stdin) {
 
       proc.on('close', (code, sig) => {
         clearTimeout(t);
-        runExit   = code ?? 1;
+        runExit = code ?? 1;
         runSignal = sig ?? null;
         if (code === 137 || sig === 'SIGKILL') runKilled = true;
         resolve();
@@ -666,20 +722,28 @@ async function runWithLocalPython(code, stdin) {
       });
     });
 
-    const isSyntaxError = runExit !== 0 && runStderr.includes('SyntaxError');
+    const cleanedStderr = runStderr.replace(new RegExp(tmpDir.replace(/\\/g, '\\\\'), 'g'), '').trim();
+    const isSyntaxError = runExit !== 0 && cleanedStderr.includes('SyntaxError');
+    const norm = normalizeProcessExit({
+      exitCode: runExit,
+      signal: runSignal,
+      killed: runKilled,
+      stderr: cleanedStderr,
+      stdout: runStdout,
+    });
     return {
-      success:      runExit === 0 && !runKilled,
+      success:      norm.success,
       stdout:       runStdout.trimEnd(),
-      stderr:       runStderr.replace(new RegExp(tmpDir.replace(/\\/g, '\\\\'), 'g'), '').trim(),
-      exitCode:     runExit,
-      signal:       runSignal,
-      killed:       runKilled,
+      stderr:       norm.stderr,
+      exitCode:     norm.exitCode,
+      signal:       norm.signal,
+      killed:       norm.killed,
       compileError: isSyntaxError,
-      timeMs:       Date.now() - startTime,
-      engine:       'local-python',
+      timeMs: Date.now() - startTime,
+      engine: 'local-python',
     };
   } finally {
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { }
   }
 }
 
@@ -742,9 +806,9 @@ async function execute(code, stdin = '', language = 'c') {
       !result.success &&
       result.stderr &&
       (result.stderr.includes('Unable to find image') ||
-       result.stderr.includes('pull access denied') ||
-       result.stderr.includes('repository does not exist') ||
-       result.stderr.includes('docker: Error response from daemon'))
+        result.stderr.includes('pull access denied') ||
+        result.stderr.includes('repository does not exist') ||
+        result.stderr.includes('docker: Error response from daemon'))
     ) {
       console.warn('[executor] Docker runner image missing. Falling back to Wandbox API.');
       resetDockerCache();
@@ -764,16 +828,16 @@ async function execute(code, stdin = '', language = 'c') {
 function httpsPost(url, body, timeoutMs = 20_000) {
   return new Promise((resolve, reject) => {
     const payload = JSON.stringify(body);
-    const parsed  = new URL(url);
+    const parsed = new URL(url);
 
     const options = {
       hostname: parsed.hostname,
-      path:     parsed.pathname + parsed.search,
-      method:   'POST',
-      headers:  {
-        'Content-Type':   'application/json',
+      path: parsed.pathname + parsed.search,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(payload),
-        'User-Agent':     'smart-compiler/1.0',
+        'User-Agent': 'smart-compiler/1.0',
       },
     };
 
@@ -831,7 +895,7 @@ async function checkCSyntax(code) {
   }
 
   const baseTmp = process.env.COMPILER_TMP_DIR || os.tmpdir();
-  const tmpDir  = path.join(baseTmp, `sc-syntax-${uuidv4()}`);
+  const tmpDir = path.join(baseTmp, `sc-syntax-${uuidv4()}`);
   const srcFile = path.join(tmpDir, 'main.c');
 
   try {

@@ -43,13 +43,15 @@ function createDefaultLocalStats(email = '') {
     last_activity_date: null,
     last_clean_run_date: null,
     streak_week_start: null,
-    runs_by_lang:   { c: 0, python: 0, java: 0 },
+    runs_by_lang: { c: 0, python: 0, java: 0 },
     errors_by_lang: { c: 0, python: 0, java: 0 },
   };
 }
 
 let activeLang = 'c';
 let currentUserId = null;
+let initializedUserId = null;
+let initInFlight = null;
 let localStats = createDefaultLocalStats();
 
 let listeners = [];
@@ -174,6 +176,8 @@ export const analyticsStore = {
   async init(user) {
     if (!user?.id) {
       currentUserId = null;
+      initializedUserId = null;
+      initInFlight = null;
       timeBuffer = 0;
       localStats = createDefaultLocalStats();
       this.notify();
@@ -181,27 +185,41 @@ export const analyticsStore = {
     }
 
     const initUserId = user.id;
+    if (initializedUserId === initUserId) {
+      return;
+    }
+    if (initInFlight && currentUserId === initUserId) {
+      return initInFlight;
+    }
+
+    const isAccountSwitch = currentUserId !== initUserId;
     currentUserId = initUserId;
     timeBuffer = 0;
     clearLegacyAnalyticsStorage();
-    localStats = createDefaultLocalStats(user.email || '');
-
-    if (!supabase || typeof supabase.from !== 'function') {
-      localStats.runs_by_lang = {
-        c:      loadLangNum('runs', 'c', initUserId, 0),
-        python: loadLangNum('runs', 'python', initUserId, 0),
-        java:   loadLangNum('runs', 'java', initUserId, 0),
-      };
-      localStats.errors_by_lang = {
-        c:      loadLangNum('errors', 'c', initUserId, 0),
-        python: loadLangNum('errors', 'python', initUserId, 0),
-        java:   loadLangNum('errors', 'java', initUserId, 0),
-      };
-      this.notify();
-      return;
+    if (isAccountSwitch) {
+      localStats = createDefaultLocalStats(user.email || '');
     }
 
-    this.notify();
+    const runInit = async () => {
+      if (!supabase || typeof supabase.from !== 'function') {
+        localStats.runs_by_lang = {
+          c:      loadLangNum('runs', 'c', initUserId, 0),
+          python: loadLangNum('runs', 'python', initUserId, 0),
+          java:   loadLangNum('runs', 'java', initUserId, 0),
+        };
+        localStats.errors_by_lang = {
+          c:      loadLangNum('errors', 'c', initUserId, 0),
+          python: loadLangNum('errors', 'python', initUserId, 0),
+          java:   loadLangNum('errors', 'java', initUserId, 0),
+        };
+        initializedUserId = initUserId;
+        this.notify();
+        return;
+      }
+
+      if (isAccountSwitch) {
+        this.notify();
+      }
 
     try {
       // Check if user has an analytics row and join the user_stats table
@@ -234,7 +252,7 @@ export const analyticsStore = {
           avatar_url: avatarUrl,
           last_activity_date: null
         };
-        
+
         const { data: insertedAnalytics, error: insertAnalyticsError } = await supabase
           .from('user_analytics')
           .insert(newAnalyticsRow)
@@ -313,29 +331,41 @@ export const analyticsStore = {
         runs_by_lang: statsData.runs_by_lang ?? (totalRuns === 0
           ? { c: 0, python: 0, java: 0 }
           : {
-              c:      loadLangNum('runs', 'c', initUserId, 0),
-              python: loadLangNum('runs', 'python', initUserId, 0),
-              java:   loadLangNum('runs', 'java', initUserId, 0),
-            }),
+            c: loadLangNum('runs', 'c', initUserId, 0),
+            python: loadLangNum('runs', 'python', initUserId, 0),
+            java: loadLangNum('runs', 'java', initUserId, 0),
+          }),
         errors_by_lang: statsData.errors_by_lang ?? (errorCounts === 0
           ? { c: 0, python: 0, java: 0 }
           : {
-              c:      loadLangNum('errors', 'c', initUserId, 0),
-              python: loadLangNum('errors', 'python', initUserId, 0),
-              java:   loadLangNum('errors', 'java', initUserId, 0),
-            }),
+            c: loadLangNum('errors', 'c', initUserId, 0),
+            python: loadLangNum('errors', 'python', initUserId, 0),
+            java: loadLangNum('errors', 'java', initUserId, 0),
+          }),
       };
-      
+
+      initializedUserId = initUserId;
       this.notify();
     } catch (err) {
       console.error('[Analytics] Failed to initialize:', err.message);
     }
+    };
+
+    const promise = runInit().finally(() => {
+      if (initInFlight === promise) {
+        initInFlight = null;
+      }
+    });
+    initInFlight = promise;
+    return promise;
   },
 
   clearSessionData(userId = null) {
     const uid = userId || currentUserId;
     clearLegacyAnalyticsStorage(uid);
     currentUserId = null;
+    initializedUserId = null;
+    initInFlight = null;
     timeBuffer = 0;
     localStats = createDefaultLocalStats();
     this.notify();

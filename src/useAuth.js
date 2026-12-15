@@ -3,6 +3,18 @@ import { supabase } from './supabaseClient.js';
 import { analyticsStore } from './analytics.js';
 import { bugTrackerStore } from './bugTracker.js';
 
+function isSameAuthUser(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.id === b.id &&
+    (a.email ?? null) === (b.email ?? null) &&
+    (a.user_metadata?.full_name ?? null) === (b.user_metadata?.full_name ?? null) &&
+    (a.user_metadata?.avatar_url ?? a.user_metadata?.picture ?? null) ===
+      (b.user_metadata?.avatar_url ?? b.user_metadata?.picture ?? null)
+  );
+}
+
 export function useAuth() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -37,7 +49,8 @@ export function useAuth() {
     // Get current session
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session) {
-        setUser(session.user);
+        const nextUser = session.user ?? null;
+        setUser((prev) => (isSameAuthUser(prev, nextUser) ? prev : nextUser));
         setLoading(false);
       } else if (!hasAuthHash) {
         setUser(null);
@@ -49,9 +62,10 @@ export function useAuth() {
       }
     });
 
-    // Listen for auth state changes
+    // Listen for auth state changes (keep same reference on Alt+Tab / token refresh for same user)
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      setUser(session?.user ?? null);
+      const nextUser = session?.user ?? null;
+      setUser((prev) => (isSameAuthUser(prev, nextUser) ? prev : nextUser));
       setLoading(false);
       if (timeoutId) {
         clearTimeout(timeoutId);

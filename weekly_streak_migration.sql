@@ -467,24 +467,19 @@ WITH week_ctx AS (
   SELECT
     (NOW() AT TIME ZONE 'Asia/Kolkata')::DATE AS today_ist,
     DATE_TRUNC('week', NOW() AT TIME ZONE 'Asia/Kolkata')::DATE AS week_start_ist
-),
-clean_latest AS (
-  SELECT
-    udr.user_id,
-    MAX(udr.run_date) AS max_clean_date
-  FROM public.user_daily_runs udr
-  CROSS JOIN week_ctx wc
-  WHERE udr.run_date BETWEEN wc.week_start_ist AND wc.today_ist
-    AND udr.clean_runs > 0
-  GROUP BY udr.user_id
 )
 UPDATE public.user_stats us
 SET
   current_streak      = public.compute_ist_weekly_streak(us.id, NOW()),
   streak_week_start   = wc.week_start_ist,
-  last_clean_run_date = cl.max_clean_date
-FROM week_ctx wc
-LEFT JOIN clean_latest cl ON cl.user_id = us.id;
+  last_clean_run_date = (
+    SELECT MAX(udr.run_date)
+    FROM public.user_daily_runs udr
+    WHERE udr.user_id = us.id
+      AND udr.run_date BETWEEN wc.week_start_ist AND wc.today_ist
+      AND udr.clean_runs > 0
+  )
+FROM week_ctx wc;
 
 
 -- ──────────────────────────────────────────────────────────────────────────

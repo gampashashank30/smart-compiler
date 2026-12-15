@@ -56,6 +56,12 @@ try {
 const { WS_TICKETS } = require('./ws-tickets');
 const { resolveActivityDate } = require('./date-utils');
 const { recordUserRun: recordSharedUserRun } = require('./leaderboard-cache');
+const {
+  DOCKER_C_DIV_ZERO_FLAGS,
+  hasUncaughtFatalOutput,
+  normalizeProcessExit,
+  probeGccDivZeroFlags,
+} = require('./process-exit-utils');
 
 const execFileAsync = promisify(execFile);
 
@@ -532,21 +538,55 @@ function attachWebSocketServer(httpServer) {
     let cols        = 80;
     let rows        = 24;
     let hasIncrementedGlobalRuns = false;
+    let runCapturedOutput = '';
 
     // ── Helpers ───────────────────────────────────────────────────────────
     function send(obj) {
+      if (obj?.type === 'output' && typeof obj.data === 'string' && runCapturedOutput.length < 16_384) {
+        runCapturedOutput += obj.data;
+      }
       if (ws.readyState === 1 /* OPEN */) ws.send(JSON.stringify(obj));
     }
 
     // sendDone — records the run in Supabase then sends { type:'done', ... }.
-    // isCleanRun = exitCode 0 (program completed without errors) AND not killed.
+    // isCleanRun = exitCode 0 (program completed without errors/signals) AND not killed.
     function sendDone(payload, currentLang, activityDate = null) {
       const u = req._wsUser;
       if (u?.id) {
-        const isCleanRun = payload.exitCode === 0 && !payload.killed;
+        const hasSig = Boolean(payload.signal && payload.signal !== 0 && payload.signal !== '0');
+        const isCleanRun =
+          payload.exitCode === 0 &&
+          !payload.killed &&
+          !hasSig &&
+          !hasUncaughtFatalOutput(payload.stderr);
         recordWsRun(u.id, u.email, currentLang || 'c', isCleanRun, activityDate);
       }
       send(payload);
+    }
+
+    function emitNormalizedDone({ exitCode, timeMs, killed = false, signal = null, stderr = '' }, currentLang, activityDate = null) {
+      const norm = normalizeProcessExit({
+        exitCode,
+        signal,
+        killed,
+        stderr,
+        stdout: runCapturedOutput,
+      });
+      if (norm.crashDiagnostic && !runCapturedOutput.includes(norm.crashDiagnostic)) {
+        send({ type: 'output', data: `\r\n\x1b[1;31m\u2717  ${norm.crashDiagnostic}\x1b[0m\r\n` });
+      }
+      sendDone(
+        {
+          type: 'done',
+          exitCode: norm.exitCode,
+          timeMs,
+          killed: norm.killed,
+          signal: norm.signal,
+          stderr: norm.stderr,
+        },
+        currentLang,
+        activityDate
+      );
     }
 
     function cleanup() {
@@ -658,6 +698,7 @@ function attachWebSocketServer(httpServer) {
       }
 
       cleaned = false;
+      runCapturedOutput = '';
       if (!hasIncrementedGlobalRuns) {
         activeWsRuns++;
         hasIncrementedGlobalRuns = true;
@@ -735,7 +776,7 @@ function attachWebSocketServer(httpServer) {
               if (cleaned) return;
               const timeMs = Date.now() - startTime;
               const killed = ec === 137 || sig === 9;
-              sendDone({ type: 'done', exitCode: ec ?? 0, timeMs, killed, signal: sig ?? null }, lang, runLocalDate);
+              emitNormalizedDone({ exitCode: ec, timeMs, killed, signal: sig }, lang, runLocalDate);
               ptyProc = null;
               cleanup();
             });
@@ -748,7 +789,7 @@ function attachWebSocketServer(httpServer) {
             plainProc.on('close', (ec, sig) => {
               if (cleaned) return;
               const timeMs = Date.now() - startTime;
-              sendDone({ type: 'done', exitCode: ec ?? 0, timeMs, killed: ec === 137, signal: sig ?? null }, lang, runLocalDate);
+              emitNormalizedDone({ exitCode: ec, timeMs, killed: ec === 137 || sig === 'SIGKILL', signal: sig }, lang, runLocalDate);
               cleanup();
             });
             plainProc.on('error', err => {
@@ -866,7 +907,7 @@ function attachWebSocketServer(httpServer) {
             ptyProc.onExit(({ exitCode: ec, signal: sig }) => {
               if (cleaned) return;
               const timeMs = Date.now() - startTime;
-              sendDone({ type: 'done', exitCode: ec ?? 0, timeMs, killed: ec === 137, signal: sig ?? null }, lang, runLocalDate);
+              emitNormalizedDone({ exitCode: ec, timeMs, killed: ec === 137 || sig === 9, signal: sig }, lang, runLocalDate);
               ptyProc = null;
               cleanup();
             });
@@ -878,7 +919,7 @@ function attachWebSocketServer(httpServer) {
             plainProc.on('close', (ec, sig) => {
               if (cleaned) return;
               const timeMs = Date.now() - startTime;
-              sendDone({ type: 'done', exitCode: ec ?? 0, timeMs, killed: ec === 137, signal: sig ?? null }, lang, runLocalDate);
+              emitNormalizedDone({ exitCode: ec, timeMs, killed: ec === 137 || sig === 'SIGKILL', signal: sig }, lang, runLocalDate);
               cleanup();
             });
             plainProc.on('error', err => {
@@ -930,11 +971,13 @@ function attachWebSocketServer(httpServer) {
         let localCompileOut     = '';
         let localCompileTimeout = false;
         let localCompileOk      = false;
+        const divZeroFlags = await probeGccDivZeroFlags(execFileAsync, getCleanEnv());
+        const optFlag = divZeroFlags.some(f => f.startsWith('-fsanitize=')) ? '-O2' : '-O0';
 
         await new Promise((resolve) => {
           compileProc = spawn(
             'gcc',
-            [srcPath, '-Wall', '-Wextra', '-O2', '-o', localExePath, '-lm'],
+            [srcPath, '-Wall', '-Wextra', optFlag, ...divZeroFlags, '-o', localExePath, '-lm'],
             { stdio: ['ignore', 'pipe', 'pipe'], env: getCleanEnv() }
           );
           compileProc.stdout.on('data', d => { localCompileOut += d.toString(); });
@@ -963,7 +1006,7 @@ function attachWebSocketServer(httpServer) {
           .replace(/\/[^:]+main\.c/g, 'main.c')
           .trim();
 
-        if (localCompileTimeout || !localCompileOk) {
+        if (localCompileTimeout || !localCompileOk || /division by zero|\[-Wdiv-by-zero\]/i.test(localCompileMsg)) {
           send({ type: 'compile-error', data: localCompileMsg || 'Compilation failed.' });
           sendDone({ type: 'done', exitCode: 1, timeMs: 0, killed: localCompileTimeout, signal: null }, lang, runLocalDate);
           cleanup();
@@ -1007,7 +1050,7 @@ function attachWebSocketServer(httpServer) {
             if (cleaned) return;
             const timeMs = Date.now() - startTime;
             const killed = ec === 137 || sig === 9;
-            sendDone({ type: 'done', exitCode: ec ?? 1, timeMs, killed, signal: sig ?? null }, lang, runLocalDate);
+            emitNormalizedDone({ exitCode: ec, timeMs, killed, signal: sig }, lang, runLocalDate);
             ptyProc = null;
             cleanup();
           });
@@ -1022,7 +1065,7 @@ function attachWebSocketServer(httpServer) {
             if (cleaned) return;
             const timeMs = Date.now() - startTime;
             const killed = code === 137 || sig === 'SIGKILL';
-            sendDone({ type: 'done', exitCode: code ?? 1, timeMs, killed, signal: sig ?? null }, lang, runLocalDate);
+            emitNormalizedDone({ exitCode: code, timeMs, killed, signal: sig }, lang, runLocalDate);
             cleanup();
           });
           plainProc.on('error', err => {
@@ -1073,7 +1116,7 @@ function attachWebSocketServer(httpServer) {
         DOCKER_IMAGE,
         'sh', '-c',
         // Compile, capture all output (stdout + stderr merged), print exit code
-        'ulimit -f 20480 -v 65536; gcc /sandbox/main.c -Wall -Wextra -O3 -D__USE_MINGW_ANSI_STDIO -o /sandbox/prog -lm 2>&1; echo "::CEXIT::$?"',
+        `ulimit -f 20480 -v 65536; gcc /sandbox/main.c -Wall -Wextra -O2 ${DOCKER_C_DIV_ZERO_FLAGS} -D__USE_MINGW_ANSI_STDIO -o /sandbox/prog -lm 2>&1; echo "::CEXIT::$?"`,
       ];
 
       let compileOut     = '';
@@ -1108,7 +1151,7 @@ function attachWebSocketServer(httpServer) {
         .replace(/\/sandbox\//g, '')
         .trim();
 
-      if (compileTimeout || exitCode !== 0) {
+      if (compileTimeout || exitCode !== 0 || /division by zero|\[-Wdiv-by-zero\]/i.test(compileMsg)) {
         // Check if Docker failed because of missing runner image or Docker daemon error
         if (
           compileOut.includes('Unable to find image') ||
@@ -1175,13 +1218,7 @@ function attachWebSocketServer(httpServer) {
           const timeMs = Date.now() - startTime;
           // exit 137 = SIGKILL (OOM or our TLE timer)
           const killed = ec === 137 || sig === 9;
-          sendDone({
-            type:     'done',
-            exitCode: ec ?? 1,
-            timeMs,
-            killed,
-            signal:   sig ?? null,
-          }, lang, runLocalDate);
+          emitNormalizedDone({ exitCode: ec, timeMs, killed, signal: sig }, lang, runLocalDate);
           cleanup();
         });
 
@@ -1199,7 +1236,7 @@ function attachWebSocketServer(httpServer) {
           if (cleaned) return;
           const timeMs = Date.now() - startTime;
           const killed = code === 137 || sig === 'SIGKILL';
-          sendDone({ type: 'done', exitCode: code ?? 1, timeMs, killed, signal: sig ?? null }, lang, runLocalDate);
+          emitNormalizedDone({ exitCode: code, timeMs, killed, signal: sig }, lang, runLocalDate);
           cleanup();
         });
 
@@ -1232,7 +1269,7 @@ async function runWithWandbox(code, stdin, send, language = 'c', onDone = null) 
   let compiler = WANDBOX_COMPILER;
   let payloadCode = code;
   let options = 'warning,optimize';
-  let compilerRaw = '-lm';
+  let compilerRaw = `-lm ${DOCKER_C_DIV_ZERO_FLAGS}`;
 
   if (language === 'python') {
     compiler = 'cpython-3.12.7';
@@ -1246,18 +1283,17 @@ async function runWithWandbox(code, stdin, send, language = 'c', onDone = null) 
     compilerRaw = '';
   }
 
-  const payload = {
-    compiler,
-    code: payloadCode,
-    stdin: stdin || '',
-  };
-  if (options) payload.options = options;
-  if (compilerRaw) payload['compiler-option-raw'] = compilerRaw;
+  const requestWandbox = (rawFlags) => new Promise((resolve, reject) => {
+    const payload = {
+      compiler,
+      code: payloadCode,
+      stdin: stdin || '',
+    };
+    if (options) payload.options = options;
+    if (rawFlags) payload['compiler-option-raw'] = rawFlags;
 
-  const body = JSON.stringify(payload);
-
-  return new Promise((resolve) => {
-    const options = {
+    const body = JSON.stringify(payload);
+    const reqOptions = {
       hostname: 'wandbox.org',
       path:     '/api/compile.json',
       method:   'POST',
@@ -1268,70 +1304,84 @@ async function runWithWandbox(code, stdin, send, language = 'c', onDone = null) 
       },
     };
 
-    const req = https.request(options, res => {
+    const req = https.request(reqOptions, res => {
       let raw = '';
       res.on('data', c => { raw += c; });
       res.on('end', () => {
         try {
-          const data    = JSON.parse(raw);
-          const ec      = parseInt(data.status ?? '0', 10);
-          const killed  = data.signal === 'Killed' || data.signal === 'TLE';
-          const cErr    = (data.compiler_error  || '').trim();
-          const cOut    = (data.compiler_output || '').trim();
-          const cMsg    = cErr || cOut;   // combined compiler messages
-
-          // A real compile error: non-zero exit AND the compiler emitted error text
-          // (not just warnings) AND the program produced no output.
-          const isCompileError = ec !== 0 && !!cErr && !data.program_output;
-
-          if (isCompileError) {
-            send({ type: 'compile-error', data: cMsg });
-            // Always send done so the UI exits the 'compiling' state
-            emitDone({ type: 'done', exitCode: ec, timeMs: Date.now() - startTime, killed: false, signal: null });
-            resolve();
-            return;
-          }
-
-          // Compile succeeded (possibly with warnings) — tell the client we are now running
-          send({ type: 'status', data: 'running' });
-
-          // Show a notice that this is batch mode (Wandbox) — input is pre-set, not interactive
-          if (stdin) {
-            send({ type: 'output', data: `\x1b[38;5;240m[Running in batch mode · stdin: ${stdin.trim().split('\n').length} line(s) provided via Input tab]\x1b[0m\r\n` });
-          } else {
-            send({ type: 'output', data: `\x1b[38;5;240m[Running in batch mode · if your program needs input, switch to the ⌨ Input tab and enter values before pressing Run]\x1b[0m\r\n` });
-          }
-
-          // Emit compiler warnings (yellow) if any
-          if (cMsg) {
-            send({ type: 'output', data: `\x1b[33m${cMsg}\x1b[0m\r\n` });
-          }
-
-          // Emit program output
-          if (data.program_output) {
-            // Normalize line endings for xterm.js
-            send({ type: 'output', data: data.program_output.replace(/\r?\n/g, '\r\n') });
-          }
-
-          emitDone({ type: 'done', exitCode: ec, timeMs: Date.now() - startTime, killed, signal: data.signal || null });
+          resolve(JSON.parse(raw));
         } catch {
-          send({ type: 'error', data: 'Wandbox returned invalid response.' });
+          reject(new Error('Wandbox returned invalid response.'));
         }
-        resolve();
       });
     });
 
     const t = setTimeout(() => {
       req.destroy();
-      send({ type: 'error', data: 'Wandbox timed out (35 s). Please try again.' });
-      resolve();
+      reject(new Error('Wandbox timed out (35 s). Please try again.'));
     }, 35_000);
 
-    req.on('error', e => { clearTimeout(t); send({ type: 'error', data: `Wandbox connection failed: ${e.message}` }); resolve(); });
+    req.on('error', e => { clearTimeout(t); reject(new Error(`Wandbox connection failed: ${e.message}`)); });
     req.on('close', () => clearTimeout(t));
     req.write(body);
     req.end();
   });
+
+  try {
+    let data = await requestWandbox(compilerRaw);
+    if (
+      language === 'c' &&
+      compilerRaw.includes('-fsanitize') &&
+      /unrecognized|unsupported/i.test(data?.compiler_error || '')
+    ) {
+      data = await requestWandbox('-lm -Werror=div-by-zero');
+    }
+
+    const ec      = parseInt(data.status ?? '0', 10);
+    const killed  = data.signal === 'Killed' || data.signal === 'TLE';
+    const cErr    = (data.compiler_error  || '').trim();
+    const cOut    = (data.compiler_output || '').trim();
+    const cMsg    = cErr || cOut;
+    const hasDivZero = language === 'c' && /division by zero|\[-Wdiv-by-zero\]/i.test(cMsg);
+    const isCompileError = ((ec !== 0 && !!cErr) || (hasDivZero && !!cMsg)) && !data.program_output;
+
+    if (isCompileError) {
+      send({ type: 'compile-error', data: cMsg });
+      emitDone({ type: 'done', exitCode: ec || 1, timeMs: Date.now() - startTime, killed: false, signal: null, stderr: cMsg });
+      return;
+    }
+
+    send({ type: 'status', data: 'running' });
+
+    if (stdin) {
+      send({ type: 'output', data: `\x1b[38;5;240m[Running in batch mode · stdin: ${stdin.trim().split('\n').length} line(s) provided via Input tab]\x1b[0m\r\n` });
+    } else {
+      send({ type: 'output', data: `\x1b[38;5;240m[Running in batch mode · if your program needs input, switch to the ⌨ Input tab and enter values before pressing Run]\x1b[0m\r\n` });
+    }
+
+    if (cMsg) {
+      send({ type: 'output', data: `\x1b[33m${cMsg}\x1b[0m\r\n` });
+    }
+
+    if (data.program_output) {
+      send({ type: 'output', data: data.program_output.replace(/\r?\n/g, '\r\n') });
+    }
+
+    const norm = normalizeProcessExit({
+      exitCode: ec,
+      signal: data.signal,
+      killed,
+      stderr: cMsg,
+      stdout: data.program_output || '',
+    });
+    if (norm.crashDiagnostic && !(data.program_output || '').includes(norm.crashDiagnostic)) {
+      send({ type: 'output', data: `\r\n\x1b[1;31m\u2717  ${norm.crashDiagnostic}\x1b[0m\r\n` });
+    }
+
+    emitDone({ type: 'done', exitCode: norm.exitCode, timeMs: Date.now() - startTime, killed: norm.killed, signal: norm.signal, stderr: norm.stderr });
+  } catch (err) {
+    send({ type: 'error', data: err.message });
+  }
 }
 
 module.exports = { attachWebSocketServer, resetDockerCache, checkDangerousCodeForLanguage };

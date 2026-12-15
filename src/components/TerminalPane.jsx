@@ -3,7 +3,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import styles from './TerminalPane.module.css';
-import { classifyCompileError, extractLineHint, classifyError, classifyErrorDetails, extractRawMessage, extractLineHintForLanguage } from '../bugTracker.js';
+import { classifyCompileError, extractLineHint, classifyError, classifyErrorDetails, extractRawMessage, extractLineHintForLanguage, hasFatalRuntimeOutput } from '../bugTracker.js';
 import { toLocalDateStr } from '../analytics.js';
 import { compilationHistoryStore } from '../compilationHistory.js';
 import { LANGUAGE_META } from '../constants.js';
@@ -349,29 +349,35 @@ const TerminalPane = forwardRef(function TerminalPane(
           runningRef.current = false;
           capturingRef.current = false;
           outputBufRef.current = '';
-          const { exitCode, timeMs, killed } = msg;
+          const { exitCode, timeMs, killed, signal, stderr } = msg;
+          const combinedRuntimeOut = `${stderr || ''}\n${capturedStdout}`;
+          const hasSignalCrash = Boolean(signal && signal !== 0 && signal !== '0');
+          const hasFatalRuntime = !killed && hasFatalRuntimeOutput(combinedRuntimeOut);
+          const effectiveExitCode = (exitCode === 0 && (hasSignalCrash || hasFatalRuntime)) ? 1 : exitCode;
+          const isSuccess = (effectiveExitCode === 0) && !killed && !hasSignalCrash && !hasFatalRuntime;
 
           term.writeln('');
           term.writeln('');
           if (killed) {
             term.writeln('\x1b[1;33m\u23f1  Program killed \u2014 Time Limit Exceeded (30 s)\x1b[0m');
-          } else if (exitCode === 0) {
+          } else if (isSuccess) {
             term.writeln('\x1b[1;32m\u2713  Program finished with exit code 0\x1b[0m');
           } else {
-            term.writeln(`\x1b[1;31m\u2717  Program finished with exit code ${exitCode}\x1b[0m`);
+            const sigSuffix = hasSignalCrash ? ` (${signal})` : '';
+            term.writeln(`\x1b[1;31m\u2717  Program finished with exit code ${effectiveExitCode ?? 1}${sigSuffix}\x1b[0m`);
           }
           term.writeln(`\x1b[38;5;240m   Elapsed: ${timeMs} ms\x1b[0m`);
 
           finishedRef.current = true;
           onStatusChange?.('idle');
-          onDone?.({ success: exitCode === 0 && !killed, exitCode, timeMs, killed, language: lang });
+          onDone?.({ success: isSuccess, exitCode: effectiveExitCode, timeMs, killed, signal: signal ?? null, language: lang });
 
           // ── Bug tracker ──
           // IMPORTANT: Check success FIRST — a slow interactive program that finishes
-          // cleanly (exitCode 0, not killed) must never be recorded as TLE.
+          // cleanly (exitCode 0, not killed, no signal/crash) must never be recorded as TLE.
           let runtimeSubtype;
-          let rtRawMsg = extractRawMessage(msg.stderr || capturedStdout);
-          if (exitCode === 0 && !killed) {
+          let rtRawMsg = extractRawMessage(stderr || capturedStdout);
+          if (isSuccess) {
             // Program succeeded — regardless of how long it took
             runtimeSubtype = 'Successful Run';
             rtRawMsg = '';
@@ -379,29 +385,37 @@ const TerminalPane = forwardRef(function TerminalPane(
             // Server explicitly killed the process (kill signal or timer)
             runtimeSubtype = 'Infinite Loop / TLE';
             rtRawMsg = 'Time Limit Exceeded';
-          } else if (exitCode !== 0) {
+          } else {
+            const signalStr = String(signal ?? '').toUpperCase();
             if (lang === 'python') {
-              const det = classifyErrorDetails(msg.stderr || capturedStdout, 'python');
+              const det = classifyErrorDetails(combinedRuntimeOut, 'python');
               runtimeSubtype = det.subtype;
               rtRawMsg = det.rawMessage || rtRawMsg;
             } else if (lang === 'java') {
-              const det = classifyErrorDetails(msg.stderr || capturedStdout, 'java');
+              const det = classifyErrorDetails(combinedRuntimeOut, 'java');
               runtimeSubtype = det.subtype;
               rtRawMsg = det.rawMessage || rtRawMsg;
+            } else if (
+              signalStr === 'SIGFPE' ||
+              signalStr === 'SIGILL' ||
+              effectiveExitCode === 136 ||
+              effectiveExitCode === 132 ||
+              /division by zero|floating point exception|arithmetic exception|integer-divide-by-zero|float-divide-by-zero/i.test(combinedRuntimeOut)
+            ) {
+              runtimeSubtype = 'Zero Division Error';
+              rtRawMsg = rtRawMsg || 'Runtime Error: Division by zero / arithmetic exception';
+            } else if (
+              /Segmentation fault/i.test(combinedRuntimeOut) ||
+              effectiveExitCode === 139 ||
+              signalStr === 'SIGSEGV'
+            ) {
+              runtimeSubtype = 'Segmentation Fault';
+              rtRawMsg = rtRawMsg || 'Segmentation fault';
             } else {
-              runtimeSubtype = (
-                  (msg.stderr ?? '').includes('Segmentation fault') ||
-                  capturedStdout.includes('Segmentation fault') ||
-                  exitCode === 139 ||
-                  msg.signal === 'SIGSEGV'
-                )
-                ? 'Segmentation Fault'
-                : 'Runtime Crash';
+              const det = classifyErrorDetails(combinedRuntimeOut, lang);
+              runtimeSubtype = det.subtype === 'Compilation Error' ? 'Runtime Crash' : det.subtype;
+              rtRawMsg = det.rawMessage || rtRawMsg || 'Runtime Crash';
             }
-          } else {
-            // Fallback (killed without exitCode, etc.)
-            runtimeSubtype = 'Infinite Loop / TLE';
-            rtRawMsg = 'Time Limit Exceeded';
           }
           dispatchBugEvent({
             type:      'runtime',
@@ -409,23 +423,23 @@ const TerminalPane = forwardRef(function TerminalPane(
             rawMessage: rtRawMsg,
             timestamp: Date.now(),
             timeMs:    timeMs ?? null,
-            exitCode:  exitCode ?? null,
-            lineHint:  extractLineHintForLanguage(msg.stderr || capturedStdout, lang),
-            stderr:    msg.stderr ?? '',
+            exitCode:  effectiveExitCode ?? null,
+            lineHint:  extractLineHintForLanguage(combinedRuntimeOut, lang),
+            stderr:    stderr ?? '',
             language:  lang,
           });
 
-          // ── Compilation history — pass real stdout ──
-          const isSuccess = exitCode === 0 && !killed;
+          // ── Compilation history — never mark crashing/invalid runs as Success ──
+          const recordedOutput = capturedStdout.trim() || (!isSuccess ? (stderr || rtRawMsg || '').trim() : '');
           compilationHistoryStore.record({
             code,
             filename:  activeFileName || (lang === 'java' ? 'Main.java' : lang === 'python' ? 'main.py' : 'main.c'),
             language:  lang,
             status:    isSuccess ? 'success' : 'error',
-            exitCode:  exitCode ?? null,
+            exitCode:  effectiveExitCode ?? null,
             timeMs:    timeMs ?? null,
-            stdout:    capturedStdout.trim(),  // real program output
-            output:    capturedStdout.trim(),  // same — kept for backwards compat
+            stdout:    recordedOutput,
+            output:    recordedOutput,
             errorType: isSuccess ? null : (killed ? 'infinite-loop' : 'runtime'),
             killed:    killed ?? false,
           });

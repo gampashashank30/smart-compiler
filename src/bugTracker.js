@@ -174,7 +174,40 @@ const COMPILE_CLASSIFIERS = [
       /format '.*' expects argument of type/i,
     ],
   },
+  {
+    type: 'Zero Division Error',
+    patterns: [
+      /division by zero/i,
+      /-Wdiv-by-zero/i,
+      /integer-divide-by-zero/i,
+      /float-divide-by-zero/i,
+      /Floating point exception/i,
+      /Arithmetic exception/i,
+      /SIGFPE/i,
+    ],
+  },
 ];
+
+/**
+ * Detect uncaught fatal runtime crash output across C, Python, and Java
+ * (ignores user-printed messages from handled try/catch blocks).
+ * @param {string} [text]
+ * @returns {boolean}
+ */
+export function hasFatalRuntimeOutput(text = '') {
+  if (!text || typeof text !== 'string') return false;
+  return (
+    /Floating point exception/i.test(text) ||
+    /runtime error:\s*division by zero/i.test(text) ||
+    /UndefinedBehaviorSanitizer/i.test(text) ||
+    /Segmentation fault(?:\s*\(core dumped\))?/i.test(text) ||
+    /Illegal instruction(?:\s*\(core dumped\))?/i.test(text) ||
+    /^Traceback \(most recent call last\):/m.test(text) ||
+    /^(?:ZeroDivisionError|ArithmeticError|OverflowError|MemoryError|RecursionError|NameError|TypeError|ValueError|IndexError|KeyError|AttributeError|SyntaxError|IndentationError|ImportError|ModuleNotFoundError|FileNotFoundError):/m.test(text) ||
+    /Exception in thread\s+"[^"]+"\s+java\.[\w.$]*(?:Exception|Error)/m.test(text) ||
+    /Runtime Error:\s*(?:Arithmetic exception|Division by zero|Segmentation fault)/i.test(text)
+  );
+}
 
 /**
  * Extract the primary diagnostic line from compiler or runtime stderr.
@@ -303,6 +336,14 @@ const JAVA_COMPILE_CLASSIFIERS = [
     ],
   },
   {
+    type: 'Zero Division Error',
+    patterns: [
+      /ArithmeticException/i,
+      /\/\s*by zero/i,
+      /division by zero/i,
+    ],
+  },
+  {
     type: 'Infinite Loop / TLE',
     patterns: [
       /killed|TLE/i,
@@ -406,6 +447,14 @@ const PYTHON_CLASSIFIERS = [
       /AttributeError/i,
       /ValueError/i,
       /UnboundLocalError/i,
+    ],
+  },
+  {
+    type: 'Zero Division Error',
+    patterns: [
+      /ArithmeticException/i,
+      /\/\s*by zero/i,
+      /division by zero/i,
     ],
   },
   {
@@ -1071,6 +1120,8 @@ export const bugTrackerStore = {
   },
   listeners: [],
   userId: null,
+  initializedUserId: null,
+  initInFlight: null,
 
   get sessions() {
     return this.sessionsByLang[this.activeLanguage] || [];
@@ -1100,108 +1151,134 @@ export const bugTrackerStore = {
   async init(user) {
     if (!user?.id) {
       this.userId = null;
+      this.initializedUserId = null;
+      this.initInFlight = null;
       this.sessionsByLang = { c: [], python: [], java: [] };
       this._notify();
       return;
     }
 
     const initUserId = user.id;
-    this.userId = initUserId;
-    // Drop any legacy non-user-scoped keys and clear prior in-memory sessions immediately
-    _clearLegacyStorage();
-    this.sessionsByLang = { c: [], python: [], java: [] };
-    this._notify();
-
-    if (supabase && !supabase.isDummy) {
-      try {
-        const results = await Promise.all(
-          SUPPORTED_LANGS.map(async (l) => {
-            const { data, error } = await supabase
-              .from('bug_events')
-              .select('*')
-              .eq('user_id', initUserId)
-              .eq('language', l)
-              .order('timestamp', { ascending: false })
-              .limit(MAX_SESSIONS);
-            return { lang: l, data, error };
-          })
-        );
-
-        if (this.userId !== initUserId) return;
-
-        let anySucceeded = false;
-        for (const res of results) {
-          if (!res.error) {
-            anySucceeded = true;
-            // order was descending so we got latest 50; reverse to get chronological.
-            // A 0-row result for a fresh account legitimately yields [] (never another user's cache).
-            const rows = (res.data || []).slice().reverse().map(d => {
-              const entry = {
-                id: Number(d.event_id),
-                type: d.type,
-                subtype: d.subtype,
-                rawMessage: d.raw_message || d.stderr || '',
-                timestamp: Number(d.timestamp),
-                timeMs: d.time_ms,
-                exitCode: d.exit_code,
-                lineHint: d.line_hint,
-                stderr: d.stderr ?? '',
-                language: d.language ?? res.lang,
-              };
-              entry.severity = d.severity || getEventSeverity(entry);
-              return entry;
-            });
-            this.sessionsByLang[res.lang] = rows;
-            _persist(rows, res.lang, initUserId);
-          } else {
-            console.error(`[BugTracker] DB error loading sessions for ${res.lang}:`, res.error.message);
-            this.sessionsByLang[res.lang] = _hydrate(res.lang, initUserId);
-          }
-        }
-
-        if (anySucceeded) {
-          try {
-            const { data: userStats } = await supabase
-              .from('user_stats')
-              .select('error_counts, error_breakdown')
-              .eq('id', initUserId)
-              .maybeSingle();
-            if (this.userId !== initUserId) return;
-            if (analyticsStore && typeof analyticsStore.syncLocalErrors === 'function') {
-              for (const l of SUPPORTED_LANGS) {
-                const langErrCount = (this.sessionsByLang[l] || []).filter(s => s.subtype !== 'Successful Run').length;
-                analyticsStore.syncLocalErrors(
-                  langErrCount,
-                  userStats?.error_breakdown || {},
-                  l,
-                  userStats?.error_counts ?? 0
-                );
-              }
-            }
-          } catch {}
-          this._notify();
-          return;
-        }
-      } catch (err) {
-        console.error('[BugTracker] Failed to load sessions from Supabase:', err.message);
-      }
+    if (this.initializedUserId === initUserId) {
+      return;
+    }
+    if (this.initInFlight && this.userId === initUserId) {
+      return this.initInFlight;
     }
 
-    if (this.userId !== initUserId) return;
+    const isAccountSwitch = this.userId !== initUserId;
+    this.userId = initUserId;
+    // Drop any legacy non-user-scoped keys; only wipe memory when switching accounts
+    _clearLegacyStorage();
+    if (isAccountSwitch) {
+      this.sessionsByLang = { c: [], python: [], java: [] };
+      this._notify();
+    }
 
-    // Fallback to this user's own localStorage cache (never shared across accounts)
-    this.sessionsByLang = {
-      c: _hydrate('c', initUserId),
-      python: _hydrate('python', initUserId),
-      java: _hydrate('java', initUserId),
+    const runInit = async () => {
+      if (supabase && !supabase.isDummy) {
+        try {
+          const results = await Promise.all(
+            SUPPORTED_LANGS.map(async (l) => {
+              const { data, error } = await supabase
+                .from('bug_events')
+                .select('*')
+                .eq('user_id', initUserId)
+                .eq('language', l)
+                .order('timestamp', { ascending: false })
+                .limit(MAX_SESSIONS);
+              return { lang: l, data, error };
+            })
+          );
+
+          if (this.userId !== initUserId) return;
+
+          let anySucceeded = false;
+          for (const res of results) {
+            if (!res.error) {
+              anySucceeded = true;
+              // order was descending so we got latest 50; reverse to get chronological.
+              // A 0-row result for a fresh account legitimately yields [] (never another user's cache).
+              const rows = (res.data || []).slice().reverse().map(d => {
+                const entry = {
+                  id: Number(d.event_id),
+                  type: d.type,
+                  subtype: d.subtype,
+                  rawMessage: d.raw_message || d.stderr || '',
+                  timestamp: Number(d.timestamp),
+                  timeMs: d.time_ms,
+                  exitCode: d.exit_code,
+                  lineHint: d.line_hint,
+                  stderr: d.stderr ?? '',
+                  language: d.language ?? res.lang,
+                };
+                entry.severity = d.severity || getEventSeverity(entry);
+                return entry;
+              });
+              this.sessionsByLang[res.lang] = rows;
+              _persist(rows, res.lang, initUserId);
+            } else {
+              console.error(`[BugTracker] DB error loading sessions for ${res.lang}:`, res.error.message);
+              this.sessionsByLang[res.lang] = _hydrate(res.lang, initUserId);
+            }
+          }
+
+          if (anySucceeded) {
+            try {
+              const { data: userStats } = await supabase
+                .from('user_stats')
+                .select('error_counts, error_breakdown')
+                .eq('id', initUserId)
+                .maybeSingle();
+              if (this.userId !== initUserId) return;
+              if (analyticsStore && typeof analyticsStore.syncLocalErrors === 'function') {
+                for (const l of SUPPORTED_LANGS) {
+                  const langErrCount = (this.sessionsByLang[l] || []).filter(s => s.subtype !== 'Successful Run').length;
+                  analyticsStore.syncLocalErrors(
+                    langErrCount,
+                    userStats?.error_breakdown || {},
+                    l,
+                    userStats?.error_counts ?? 0
+                  );
+                }
+              }
+            } catch {}
+            this.initializedUserId = initUserId;
+            this._notify();
+            return;
+          }
+        } catch (err) {
+          console.error('[BugTracker] Failed to load sessions from Supabase:', err.message);
+        }
+      }
+
+      if (this.userId !== initUserId) return;
+
+      // Fallback to this user's own localStorage cache (never shared across accounts)
+      this.sessionsByLang = {
+        c: _hydrate('c', initUserId),
+        python: _hydrate('python', initUserId),
+        java: _hydrate('java', initUserId),
+      };
+      this.initializedUserId = initUserId;
+      this._notify();
     };
-    this._notify();
+
+    const promise = runInit().finally(() => {
+      if (this.initInFlight === promise) {
+        this.initInFlight = null;
+      }
+    });
+    this.initInFlight = promise;
+    return promise;
   },
 
   clearSessionData(userId = null) {
     const uid = userId || this.userId;
     _clearLegacyStorage(uid);
     this.userId = null;
+    this.initializedUserId = null;
+    this.initInFlight = null;
     this.sessionsByLang = { c: [], python: [], java: [] };
     this._notify();
   },
