@@ -64,11 +64,23 @@ export async function callClaude(systemPrompt, userMessage, opts = {}) {
   });
 
   if (!response.ok) {
-    const errBody = await response.text();
+    const errText = await response.text();
+    let parsedErr = null;
+    try { parsedErr = JSON.parse(errText); } catch {}
     if (response.status === 429) {
       await analyticsStore.refreshQuota();
+      if (parsedErr?.error === 'Token limit reached' || analyticsStore.isLimitReached()) {
+        throw new Error('AI Limit Reached: You have used all of your free AI tokens. Upgrade to continue.');
+      }
+      throw new Error('Could not check this right now. Please try again in a moment.');
     }
-    throw new Error(`API error ${response.status}: ${errBody}`);
+    if (response.status === 401) {
+      throw new Error('Please log in again to continue.');
+    }
+    const safeMsg = typeof parsedErr?.error === 'string' && parsedErr.error.length < 160
+      ? parsedErr.error
+      : 'Could not check this right now. Please try again.';
+    throw new Error(safeMsg);
   }
 
   const data = await response.json();

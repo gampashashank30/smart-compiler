@@ -464,7 +464,7 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
       if (err.message.includes('Limit Reached') || err.message.includes('limit reached') || err.message.includes('Token limit reached') || analyticsStore.isLimitReached()) {
         setAnalysisError(`You have used ${latestStats.ai_tokens_used}/${latestStats.token_limit} tokens according to your limit for AI analysis.`);
       } else {
-        setAnalysisError(`Analysis failed: ${err.message.replace(/\.+$/, '')}. Check your connection and try again.`);
+        setAnalysisError('Could not check your code right now. Please check your connection and try again.');
       }
     } finally {
       if (requestId === analysisRequestIdRef.current) {
@@ -512,7 +512,7 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
       if (err.message.includes('Limit Reached') || err.message.includes('limit reached') || err.message.includes('Token limit reached') || analyticsStore.isLimitReached()) {
         setGenerateError(`You have used ${latestStats.ai_tokens_used}/${latestStats.token_limit} tokens according to your limit for AI analysis.`);
       } else {
-        setGenerateError(`Could not generate the fix: ${err.message}. Please try again.`);
+        setGenerateError('Could not generate the fix right now. Please try again.');
       }
     } finally {
       if (requestId === generateRequestIdRef.current) {
@@ -552,7 +552,13 @@ Keep the explanation concise, warm, and helpful.`;
         { role: 'assistant', content: reply.trim() },
       ]);
     } catch (err) {
-      setChatError(err.message);
+      console.error('Explain error:', err);
+      const latestStats = analyticsStore.getStats();
+      setChatError(
+        err.message?.includes('Limit Reached') || analyticsStore.isLimitReached()
+          ? `You have used ${latestStats.ai_tokens_used}/${latestStats.token_limit} tokens according to your limit for AI analysis.`
+          : 'Could not explain your code right now. Please try again.'
+      );
     } finally {
       setIsExplaining(false);
     }
@@ -592,7 +598,13 @@ Keep the explanation concise, warm, and helpful.`;
       });
       setChatMessages(prev => [...prev, { role: 'assistant', content: reply.trim() }]);
     } catch (err) {
-      setChatError(err.message);
+      console.error('Chat error:', err);
+      const latestStats = analyticsStore.getStats();
+      setChatError(
+        err.message?.includes('Limit Reached') || analyticsStore.isLimitReached()
+          ? `You have used ${latestStats.ai_tokens_used}/${latestStats.token_limit} tokens according to your limit for AI analysis.`
+          : 'Could not reply right now. Please try again.'
+      );
     } finally {
       setIsChatting(false);
     }

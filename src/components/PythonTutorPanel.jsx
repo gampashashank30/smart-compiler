@@ -400,8 +400,8 @@ ${logicText}
       } else {
         setLogicResult({
           correct: false,
-          feedback: `Validation failed: ${err.message || err}. Please try again.`,
-          hints: ["Make sure the compiler backend/AI endpoint is connected and running."]
+          feedback: 'Could not check this right now. Please try again.',
+          hints: ['Please check your logic description and connection, then try again.']
         });
       }
     } finally {
@@ -456,7 +456,7 @@ ${currentTopic.referenceSolution}
       } else {
         setAiSolution({
           code: currentTopic.referenceSolution || '',
-          explanation: `Could not generate personalized solution: ${err.message}. Showing reference solution instead.`,
+          explanation: 'Could not generate a personalized solution right now. Showing the reference solution instead.',
           steps: ['Check your network connection and try again.']
         });
       }
@@ -543,8 +543,8 @@ ${currentTopic.referenceSolution}
       } else {
         setCodeResult({
           correct: false,
-          feedback: `Verification failed: ${err.message || err}. Please try again.`,
-          issues: [{ line: null, description: "Check connection to backend / AI proxy." }]
+          feedback: 'Could not check this right now. Please try again.',
+          issues: [{ line: null, description: 'Please check your connection and try again.' }]
         });
       }
     } finally {

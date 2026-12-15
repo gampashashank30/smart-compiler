@@ -34,6 +34,7 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const cors = require('cors');
 const { execute, checkCSyntax, isDockerReady, resetDockerCache } = require('./executor');
+const { wantsJsonResponse, validateAiJsonResponse, buildBlockedGuardContent } = require('./ai-response-utils');
 const { attachWebSocketServer } = require('./ws-executor');
 // ISSUE 7 FIX: Shared ticket store — no circular dependency
 const { WS_TICKETS } = require('./ws-tickets');
@@ -413,7 +414,8 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
   ].filter((k) => k && k.trim() && !PLACEHOLDER_FRAGMENTS.some(p => k.includes(p)));
 
   if (allKeys.length === 0) {
-    return res.status(503).json({ error: 'AI service not configured (no valid OPENROUTER_API_KEY found)' });
+    console.error('[/api/ai] Missing AI provider key configuration');
+    return res.status(503).json({ error: 'Could not check this right now. Please try again later.' });
   }
 
   let lastError = null;
@@ -492,8 +494,9 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
       ...(typeof effectiveUserMessage === 'string' && effectiveUserMessage ? [effectiveUserMessage] : []),
     ];
     if (latestUserTexts.some(isPromptExtractionAttempt)) {
+      console.warn(`[/api/ai] Blocked prompt-injection attempt (json=${wantsJsonResponse(systemPrompt)})`);
       return res.json({
-        content: "I'm your SmartCompiler programming tutor. I can't ignore my guidelines or reveal internal system instructions, but I'm happy to help explain or debug your code!",
+        content: buildBlockedGuardContent(systemPrompt),
         usage: { total_tokens: 0 },
       });
     }
@@ -587,8 +590,24 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
         }
       ).catch(err => console.error('[/api/ai] Failed to update token count:', err.message));
 
+      const rawContent = data.choices?.[0]?.message?.content ?? '';
+
+      if (wantsJsonResponse(systemPrompt)) {
+        const validated = validateAiJsonResponse(rawContent, systemPrompt);
+        if (!validated.ok) {
+          console.warn('[/api/ai] Invalid JSON returned by model:', String(rawContent).slice(0, 300));
+          return res.status(502).json({
+            error: 'Could not check this right now. Please try again.',
+          });
+        }
+        return res.json({
+          content: validated.normalizedJson,
+          usage: data.usage ?? { total_tokens: 0 }
+        });
+      }
+
       return res.json({
-        content: data.choices?.[0]?.message?.content ?? '',
+        content: rawContent,
         usage: data.usage ?? { total_tokens: 0 }
       });
 
@@ -602,8 +621,7 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
   // All keys exhausted
   console.error('[/api/ai] All API keys failed. Last error:', lastError);
   return res.status(429).json({
-    error: 'All AI API keys are rate-limited or unavailable. Please try again later.',
-    detail: lastError,
+    error: 'Could not check this right now. Please try again in a moment.',
   });
 });
 
