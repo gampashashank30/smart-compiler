@@ -4,6 +4,8 @@ import { TUTOR_CURRICULUM, TUTOR_LEVELS } from '../tutorData';
 import { TutorDiagram } from './TutorDiagrams';
 import { callClaude, parseJSON, compileC } from '../api';
 import { TUTOR_LOGIC_SYSTEM_PROMPT, TUTOR_CODE_SYSTEM_PROMPT, TUTOR_AI_SOLUTION_PROMPT } from '../constants';
+import { detectWrongLanguage, inferTutorStdin, formatTutorTerminalOutput, verifyTutorCode } from '../tutorVerifyUtils';
+import { loadCompletedTopics, markTopicCompleted } from '../tutorProgress';
 import { analyticsStore } from '../analytics';
 import { highlightC } from '../highlight';
 import DOMPurify from 'dompurify';
@@ -83,9 +85,19 @@ export default function AiTutorPanel({ onClose }) {
   const [aiSolution, setAiSolution] = useState(null);  // { c_code, explanation, steps }
   const [isGeneratingAiSolution, setIsGeneratingAiSolution] = useState(false);
 
-  // Completed Topics (tracked in memory since no localStorage requirement)
+  // Completed Topics (persisted per user in Supabase user_analytics.tutor_progress + local cache)
   const [completedTopics, setCompletedTopics] = useState(new Set());
   const [showCompletionModal, setShowCompletionModal] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadCompletedTopics('c').then((saved) => {
+      if (!cancelled && saved.size > 0) {
+        setCompletedTopics(prev => new Set([...prev, ...saved]));
+      }
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   // ─── Voice / TTS State ───────────────────────────────────────────
   const voiceSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
@@ -98,16 +110,6 @@ export default function AiTutorPanel({ onClose }) {
   const [speechPitch, setSpeechPitch] = useState(1.05);
   const [showVoicePanel, setShowVoicePanel] = useState(false);
   const voicePanelRef = useRef(null);
-
-  // ─── Voice Input / Speech Recognition (STT) State ──────────────
-  const speechRecSupported = typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window);
-  const [isListening, setIsListening] = useState(false);
-  const [micRequesting, setMicRequesting] = useState(false); // true while getUserMedia popup is open
-  const [interimTranscript, setInterimTranscript] = useState('');
-  const [micError, setMicError] = useState(null);
-  const [micPermission, setMicPermission] = useState('unknown'); // 'unknown' | 'granted' | 'denied'
-  const recognitionRef = useRef(null);
-  const micStreamRef = useRef(null); // holds the getUserMedia stream until recognition starts
 
   const stepBodyRef = useRef(null);
 
@@ -290,142 +292,6 @@ export default function AiTutorPanel({ onClose }) {
     window.speechSynthesis.speak(utter);
   }, [selectedVoiceURI, speechRate, speechPitch, availableVoices, selectedTopicId, speakSection]);
 
-  // ─── Speech Recognition (Voice Dictation) Handler ─────────────
-  // Step 1: always request getUserMedia first so the browser shows its
-  // native permission popup. Only AFTER the user grants (or we detect
-  // it was already granted) do we start SpeechRecognition.
-  const startRecognitionEngine = useCallback(() => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const recognition = new SpeechRecognition();
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.lang = 'en-US';
-    recognition.maxAlternatives = 1;
-
-    recognition.onstart = () => {
-      setIsListening(true);
-      setMicRequesting(false);
-      setInterimTranscript('');
-      setMicError(null);
-      // Release the getUserMedia stream — recognition has its own track now
-      if (micStreamRef.current) {
-        micStreamRef.current.getTracks().forEach(t => t.stop());
-        micStreamRef.current = null;
-      }
-    };
-
-    recognition.onresult = (event) => {
-      let finalChunk = '';
-      let currentInterim = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const t = event.results[i][0].transcript;
-        if (event.results[i].isFinal) finalChunk += t + ' ';
-        else currentInterim += t;
-      }
-      if (finalChunk) {
-        setLogicText(prev => {
-          const trimmed = prev.trim();
-          return trimmed ? `${trimmed} ${finalChunk.trim()}` : finalChunk.trim();
-        });
-      }
-      setInterimTranscript(currentInterim);
-    };
-
-    recognition.onerror = (event) => {
-      console.error('Speech recognition error:', event.error);
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        setMicPermission('denied');
-        setMicError('Microphone access was blocked. Click the 🔒 icon in your browser address bar, set Microphone to Allow, then try again.');
-      } else if (event.error === 'audio-capture') {
-        setMicError('No microphone detected. Please connect a microphone and try again.');
-      } else if (event.error !== 'no-speech') {
-        setMicError(`Voice input error: ${event.error}. Please try again.`);
-      }
-      setIsListening(false);
-      setMicRequesting(false);
-      setInterimTranscript('');
-    };
-
-    recognition.onend = () => {
-      setIsListening(false);
-      setMicRequesting(false);
-      setInterimTranscript('');
-    };
-
-    recognitionRef.current = recognition;
-    try {
-      recognition.start();
-    } catch (err) {
-      console.error('Failed to start SpeechRecognition:', err);
-      setIsListening(false);
-      setMicRequesting(false);
-      setMicError('Could not start voice input. Please refresh the page and try again.');
-    }
-  }, []);
-
-  const toggleListening = useCallback(async () => {
-    if (!speechRecSupported) {
-      setMicError('Speech recognition is not supported in your browser. Please use Google Chrome or Microsoft Edge.');
-      return;
-    }
-
-    // ── STOP path ──
-    if (isListening) {
-      if (recognitionRef.current) {
-        try { recognitionRef.current.stop(); } catch (e) { /* ignore */ }
-      }
-      setIsListening(false);
-      setInterimTranscript('');
-      return;
-    }
-
-    // Don't double-fire while popup is already open
-    if (micRequesting) return;
-
-    // Stop TTS so the mic doesn't capture teacher voice
-    if (voiceSupported) window.speechSynthesis.cancel();
-    setIsSpeaking(false);
-    setIsPaused(false);
-    setActiveSpeakingSection(null);
-    setMicError(null);
-
-    // ── Show "Requesting access" immediately while popup opens ──
-    setMicRequesting(true);
-
-    // ── getUserMedia triggers the native browser permission popup ──
-    // If already granted: resolves instantly (no popup)
-    // If first time / prompt: shows the Allow/Block popup
-    // If blocked: throws NotAllowedError
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      micStreamRef.current = stream;
-      setMicPermission('granted');
-      // micRequesting stays true until recognition.onstart fires
-      startRecognitionEngine();
-    } catch (err) {
-      const isDenied = err.name === 'NotAllowedError' || err.name === 'SecurityError';
-      const isNoMic  = err.name === 'NotFoundError'  || err.name === 'DevicesNotFoundError';
-      setMicPermission(isDenied ? 'denied' : 'unknown');
-      setMicRequesting(false);
-      if (isDenied) {
-        setMicError('🔒 Microphone access denied. Click the lock icon in your browser address bar → set Microphone to "Allow" → then click Speak Your Logic again.');
-      } else if (isNoMic) {
-        setMicError('No microphone found. Please connect a microphone and try again.');
-      } else {
-        setMicError(`Could not access microphone: ${err.message}`);
-      }
-    }
-  }, [speechRecSupported, isListening, micRequesting, voiceSupported, startRecognitionEngine]);
-
-  // Clean up recognition on unmount or topic change
-  useEffect(() => {
-    return () => {
-      if (recognitionRef.current) {
-        try { recognitionRef.current.stop(); } catch (e) { console.error(e); }
-      }
-    };
-  }, [selectedTopicId]);
-
   // Retrieve current topic details
   const currentTopic = useMemo(() => {
     return TUTOR_CURRICULUM[selectedTopicId] || TUTOR_CURRICULUM['hello-world'];
@@ -450,13 +316,6 @@ export default function AiTutorPanel({ onClose }) {
     setIsGeneratingSolution(false);
     setAiSolution(null);
     setIsGeneratingAiSolution(false);
-
-    if (recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch (e) { console.error(e); }
-    }
-    setIsListening(false);
-    setInterimTranscript('');
-    setMicError(null);
 
     const topic = TUTOR_CURRICULUM[topicId] || TUTOR_CURRICULUM['hello-world'];
     if (topic.referenceSolution) {
@@ -562,23 +421,7 @@ ${logicText}
   };
 
   // ── C-language detector ──────────────────────────────────────────
-  // Returns the detected language name if clearly non-C, otherwise null.
-  const detectNonC = (code) => {
-    const stripped = code.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''); // remove comments
-    const lines = stripped.split('\n').map(l => l.trim()).filter(Boolean);
-    // Python
-    if (/^def \w+\s*\(/.test(stripped) || /^import \w/.test(stripped) || /^from \w+ import/.test(stripped) ||
-        /^elif /.test(stripped) || /\bprint\s*\(/.test(stripped) && !/printf/.test(stripped)) return 'Python';
-    // JavaScript / TypeScript
-    if (/\bconsole\.log\s*\(/.test(stripped) || /^(const|let|var) \w+ =/.test(stripped) ||
-        /=>/.test(stripped) || /\bfetch\s*\(/.test(stripped)) return 'JavaScript';
-    // Java
-    if (/\bpublic\s+class\s+\w+/.test(stripped) || /System\.out\.print/.test(stripped) ||
-        /\bpublic\s+static\s+void\s+main/.test(stripped)) return 'Java';
-    // Python (extra)
-    if (/^for \w+ in /.test(stripped) || lines.some(l => l.endsWith(':') && !l.includes('//') && !l.includes(';'))) return 'Python';
-    return null;
-  };
+  const detectNonC = (code) => detectWrongLanguage('C', code);
 
   // ── AI-personalized solution based on student's current code ──────
   const handleGenerateAiSolution = async () => {
@@ -640,21 +483,18 @@ ${currentTopic.referenceSolution}
       setLangWarning(detected);
       return;
     }
+    if (!codeText.trim()) {
+      setTerminalOutput('Please write some C code before running.');
+      return;
+    }
     setLangWarning(null);
     setIsRunningCode(true);
-    setTerminalOutput('Compiling and executing code...');
+    setTerminalOutput('Compiling and executing C code...');
 
     try {
-      const result = await compileC(codeText, stdinText);
-      if (result.compileError) {
-        setTerminalOutput(`[COMPILE ERROR]\n${result.stderr}`);
-      } else {
-        let output = '';
-        if (result.stdout) output += result.stdout;
-        if (result.stderr) output += `\n[STDERR]\n${result.stderr}`;
-        if (!result.stdout && !result.stderr) output = '(Program completed with no output)';
-        setTerminalOutput(output);
-      }
+      const { stdin: effectiveStdin, usedSample } = inferTutorStdin(codeText, stdinText, 'C');
+      const result = await compileC(codeText, effectiveStdin);
+      setTerminalOutput(formatTutorTerminalOutput(result, usedSample));
     } catch (err) {
       setTerminalOutput(`Execution failed: ${err.message}`);
     } finally {
@@ -662,7 +502,7 @@ ${currentTopic.referenceSolution}
     }
   };
 
-  // Step 4 Code validation call
+  // Step 4 Code validation call — compiles/runs FIRST, then asks AI to judge logic + output
   const handleVerifyCode = async () => {
     const detected = detectNonC(codeText);
     if (detected) {
@@ -670,49 +510,41 @@ ${currentTopic.referenceSolution}
       return;
     }
     setLangWarning(null);
-
-    const stats = analyticsStore.getStats();
-    if (analyticsStore.isLimitReached()) {
-      setCodeResult({
-        correct: false,
-        feedback: `You have used ${stats.ai_tokens_used}/${stats.token_limit} tokens according to your limit for AI analysis.`,
-        issues: []
-      });
-      return;
-    }
-
     setIsValidatingCode(true);
     setCodeResult(null);
 
     try {
-      const userPrompt = `
-Concept: ${currentTopic.title}
-Reference Solution:
-"""
-${currentTopic.referenceSolution}
-"""
+      const { terminalOutput: runOut, result } = await verifyTutorCode({
+        language: 'C',
+        code: codeText,
+        stdin: stdinText,
+        topic: currentTopic,
+        compileFn: compileC,
+        callAiFn: callClaude,
+        parseJsonFn: parseJSON,
+        systemPrompt: TUTOR_CODE_SYSTEM_PROMPT('C'),
+        analyticsStore,
+      });
 
-Student's Submitted Code:
-"""
-${codeText}
-"""
-`;
+      if (runOut) setTerminalOutput(runOut);
+      setCodeResult(result);
 
-      const responseString = await callClaude(TUTOR_CODE_SYSTEM_PROMPT('C'), userPrompt);
-      const parsed = parseJSON(responseString);
-      setCodeResult(parsed);
-
-      if (parsed.correct) {
-        // Mark topic completed
+      if (result.correct) {
         setCompletedTopics(prev => {
           const next = new Set(prev);
           next.add(selectedTopicId);
           return next;
         });
+        markTopicCompleted('c', selectedTopicId).then((synced) => {
+          if (synced.size > 0) {
+            setCompletedTopics(prev => new Set([...prev, ...synced]));
+          }
+        });
         setShowCompletionModal(true);
       }
     } catch (err) {
       console.error(err);
+      const stats = analyticsStore.getStats();
       if (err.message.includes('Limit Reached') || err.message.includes('limit reached') || analyticsStore.isLimitReached()) {
         setCodeResult({
           correct: false,
@@ -723,7 +555,7 @@ ${codeText}
         setCodeResult({
           correct: false,
           feedback: `Verification failed: ${err.message || err}. Please try again.`,
-          issues: [{ line: null, description: "Check connection to backend / Groq AI proxy." }]
+          issues: [{ line: null, description: "Check connection to backend / AI proxy." }]
         });
       }
     } finally {
@@ -1516,109 +1348,12 @@ ${codeText}
                     <SpeakerBtn sectionKey="logicHints" activeSpeakingSection={activeSpeakingSection} onSpeak={speakSection} onStop={handleStopSpeech} isSpeaking={isSpeaking} />
                   </h2>
                   <p className={styles.whatIsItText} style={{ marginBottom: '16px' }}>
-                    Describe your algorithm, pseudocode, or step-by-step approach to solve the <strong>{currentTopic.title}</strong> challenge. 
-                    You can type below or click <strong>🎙️ Speak Your Logic</strong> to describe it out loud!
+                    Describe your algorithm, pseudocode, or step-by-step approach to solve the <strong>{currentTopic.title}</strong> challenge below.
                   </p>
-                  
-                  {/* Voice Dictation Control Bar */}
-                  <div className={styles.voiceDictationBar}>
-                    <button
-                      type="button"
-                      className={`${styles.micDictateBtn}
-                        ${isListening ? styles.micDictateBtnActive : ''}
-                        ${micRequesting ? styles.micDictateBtnRequesting : ''}
-                        ${micPermission === 'denied' && !micRequesting ? styles.micDictateBtnDenied : ''}`}
-                      onClick={toggleListening}
-                      disabled={micRequesting}
-                      title={
-                        isListening ? 'Click to stop listening' :
-                        micRequesting ? 'Waiting for microphone permission...' :
-                        micPermission === 'denied' ? 'Mic blocked — click to retry after allowing access in browser settings' :
-                        'Click to speak your logic — browser will ask for microphone permission'
-                      }
-                    >
-                      {isListening ? (
-                        <>
-                          <span className={styles.micPulseDot} />
-                          ⏹ Stop Listening
-                        </>
-                      ) : micRequesting ? (
-                        <>
-                          <span className={styles.micSpinner} />
-                          Requesting mic access...
-                        </>
-                      ) : micPermission === 'denied' ? (
-                        <>
-                          🔒 Mic Blocked — Click to Retry
-                        </>
-                      ) : (
-                        <>
-                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
-                            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-                            <line x1="12" y1="19" x2="12" y2="22"/>
-                          </svg>
-                          🎙️ Speak Your Logic
-                        </>
-                      )}
-                    </button>
-
-                    {logicText && !isListening && !micRequesting && (
-                      <button
-                        type="button"
-                        className={styles.clearDictationBtn}
-                        onClick={() => { setLogicText(''); setInterimTranscript(''); }}
-                        title="Clear text"
-                      >
-                        Clear Text
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Permission request in-progress banner */}
-                  {micRequesting && (
-                    <div className={styles.micRequestingBanner}>
-                      <span className={styles.micRequestingSpinnerRing} />
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: '13px' }}>Waiting for your permission...</div>
-                        <div style={{ fontSize: '12px', opacity: 0.85, marginTop: '2px' }}>
-                          A browser popup is asking for microphone access. Click <strong>Allow</strong> to start recording.
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Live Interim Transcript Banner */}
-                  {isListening && (
-                    <div className={styles.interimBanner}>
-                      <span className={styles.interimPulseRing} />
-                      <div style={{ flex: 1 }}>
-                        <div className={styles.interimStatusText}>
-                          🎤 Listening... Speak your algorithm out loud.
-                        </div>
-                        {interimTranscript ? (
-                          <div className={styles.interimLiveText}>
-                            &ldquo;{interimTranscript}&rdquo;
-                          </div>
-                        ) : (
-                          <div className={styles.interimLiveText} style={{ opacity: 0.7 }}>
-                            (Say something like: &ldquo;First I will read the input. Then I will loop from 1 to N...&rdquo;)
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Mic Error Banner */}
-                  {micError && !micRequesting && (
-                    <div className={`${styles.micErrorBanner} ${micPermission === 'denied' ? styles.micErrorBannerDenied : ''}`}>
-                      {micError}
-                    </div>
-                  )}
 
                   <textarea
                     className={styles.tutorTextarea}
-                    placeholder="Example: First, read the input. Then, loop from 1 to n. Check if n is divisible... (Or click Speak Your Logic above to dictate using your voice!)"
+                    placeholder="Example: First, read the input. Then, loop from 1 to n. Check if n is divisible..."
                     value={logicText}
                     onChange={e => setLogicText(e.target.value)}
                   />
@@ -1741,16 +1476,50 @@ ${codeText}
                     </div>
                   )}
 
+                  {/* Optional stdin input for interactive programs */}
+                  <div style={{ marginTop: '12px' }}>
+                    <label htmlFor="c-tutor-stdin" style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#64748b', marginBottom: '4px' }}>
+                      Program Input (stdin, optional)
+                    </label>
+                    <textarea
+                      id="c-tutor-stdin"
+                      value={stdinText}
+                      onChange={(e) => setStdinText(e.target.value)}
+                      placeholder="Enter sample inputs (space or newline separated) if your code uses scanf()..."
+                      rows={2}
+                      style={{
+                        width: '100%',
+                        boxSizing: 'border-box',
+                        fontFamily: 'JetBrains Mono, monospace',
+                        fontSize: '12.5px',
+                        padding: '8px 12px',
+                        borderRadius: '8px',
+                        border: '1.5px solid #cbd5e1',
+                        background: '#f8fafc',
+                        color: '#0f172a',
+                        resize: 'vertical',
+                      }}
+                    />
+                  </div>
+
                   {/* Primary action row */}
-                  <div className={styles.actionRow}>
+                  <div className={styles.actionRow} style={{ flexWrap: 'wrap', alignItems: 'center' }}>
                     <button
-                      className={`${styles.primaryButton} ${isValidatingCode ? styles.buttonDisabled : ''}`}
+                      className={`${styles.secondaryButton} ${isRunningCode || isValidatingCode ? styles.buttonDisabled : ''}`}
+                      onClick={handleRunCode}
+                      disabled={isRunningCode || isValidatingCode}
+                    >
+                      {isRunningCode ? 'Running...' : '▶ Run Code'}
+                    </button>
+                    <button
+                      className={`${styles.primaryButton} ${isValidatingCode || isRunningCode ? styles.buttonDisabled : ''}`}
                       onClick={handleVerifyCode}
+                      disabled={isValidatingCode || isRunningCode}
                     >
                       {isValidatingCode ? (
                         <>
                           <div className={styles.loadingSpinner} />
-                          Verifying code...
+                          Compiling & verifying...
                         </>
                       ) : (
                         'Verify Solution'

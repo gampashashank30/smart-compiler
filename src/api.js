@@ -8,6 +8,25 @@
 import { analyticsStore, toLocalDateStr } from './analytics.js';
 import { supabase } from './supabaseClient.js';
 
+async function getAuthToken() {
+  const { data: { session } } = await supabase.auth.getSession();
+  let token = session?.access_token || '';
+
+  // In local development or guest mode, fallback to mock session or dummy token so API calls work consistently
+  if (!token) {
+    try {
+      const mockStr = localStorage.getItem('supabase-mock-session');
+      if (mockStr) {
+        token = JSON.parse(mockStr)?.access_token || '';
+      }
+    } catch {}
+  }
+  if (!token && typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    token = 'dummy-access-token';
+  }
+  return token;
+}
+
 /**
  * Call the AI API via the server-side proxy (/api/ai)
  * @param {string} systemPrompt
@@ -25,21 +44,7 @@ export async function callClaude(systemPrompt, userMessage, opts = {}) {
   }
 
   // Attach the Supabase JWT so the server can verify the user is logged in
-  const { data: { session } } = await supabase.auth.getSession();
-  let token = session?.access_token || '';
-
-  // In local development or guest mode, fallback to mock session or dummy token so AI works without full Supabase login
-  if (!token) {
-    try {
-      const mockStr = localStorage.getItem('supabase-mock-session');
-      if (mockStr) {
-        token = JSON.parse(mockStr)?.access_token || '';
-      }
-    } catch {}
-  }
-  if (!token && typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-    token = 'dummy-access-token';
-  }
+  const token = await getAuthToken();
 
   const body = {
     systemPrompt,
@@ -249,13 +254,17 @@ const COMPILE_URL = '/api/compile';
  */
 export async function compileC(code, stdin = '') {
   const startTime = performance.now();
+  const token = await getAuthToken();
 
   let response;
   try {
     response = await fetch(COMPILE_URL, {
       method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ code, stdin, localDate: toLocalDateStr() }),
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ code, stdin, language: 'c', localDate: toLocalDateStr() }),
     });
   } catch (err) {
     // Network error — backend not running or no internet
@@ -302,8 +311,7 @@ export async function compileC(code, stdin = '') {
  */
 export async function compilePython(code, stdin = '') {
   const startTime = performance.now();
-  const { data: { session } } = await supabase.auth.getSession();
-  const token = session?.access_token || '';
+  const token = await getAuthToken();
 
   let response;
   try {
@@ -357,8 +365,7 @@ export async function compilePython(code, stdin = '') {
  */
 export async function compileJava(code, stdin = '') {
   const startTime = performance.now();
-  const { data: { session } } = await supabase.auth.getSession();
-  const token = session?.access_token || '';
+  const token = await getAuthToken();
 
   let response;
   try {

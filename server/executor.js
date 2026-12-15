@@ -155,12 +155,12 @@ async function runWithDocker(code, stdin) {
     const hasDivByZeroDiag = /division by zero|\[-Wdiv-by-zero\]/i.test(compileStderr);
     if (compileExitCode !== 0 || hasDivByZeroDiag) {
       return {
-        success:      false,
-        stdout:       '',
-        stderr:       compileStderr || 'Compilation failed',
-        exitCode:     compileExitCode || 1,
-        signal:       null,
-        killed:       compileResult.killed,
+        success: false,
+        stdout: '',
+        stderr: compileStderr || 'Compilation failed',
+        exitCode: compileExitCode || 1,
+        signal: null,
+        killed: compileResult.killed,
         compileError: true,
         timeMs: Date.now() - startTime,
         engine: 'docker',
@@ -200,12 +200,12 @@ async function runWithDocker(code, stdin) {
     });
 
     return {
-      success:      norm.success,
-      stdout:       runStdout,
-      stderr:       norm.stderr,
-      exitCode:     norm.exitCode,
-      signal:       norm.signal,
-      killed:       norm.killed,
+      success: norm.success,
+      stdout: runStdout,
+      stderr: norm.stderr,
+      exitCode: norm.exitCode,
+      signal: norm.signal,
+      killed: norm.killed,
       compileError: false,
       timeMs: Date.now() - startTime,
       engine: 'docker',
@@ -356,24 +356,33 @@ async function runWithWandbox(code, stdin, language = 'c') {
   const timeMs = Date.now() - startTime;
 
   const compilerMessage = (data.compiler_error || data.compiler_output || '').trim();
-  const rawExitCode     = parseInt(data.status ?? '0', 10);
-  const rawKilled       = data.signal === 'Killed' || data.signal === 'TLE';
-  const rawStdout       = (data.program_output || '').trimEnd();
-  // Compile error = non-zero exit (or div-by-zero diagnostic) AND compiler produced error text AND no program output
+  const programError    = (data.program_error || '').trim();
+  const combinedStderr  = [compilerMessage, programError].filter(Boolean).join('\n').trim();
+  const rawExitCode = parseInt(data.status ?? '0', 10);
+  const rawKilled = data.signal === 'Killed' || data.signal === 'TLE';
+  const rawStdout = (data.program_output || '').trimEnd();
+  // Compile error = failed build or language syntax error without program execution output
   const hasDivByZeroDiag = language === 'c' && /division by zero|\[-Wdiv-by-zero\]/i.test(compilerMessage);
-  const compileError    = (rawExitCode !== 0 || hasDivByZeroDiag) && !!(data.compiler_error || compilerMessage) && !data.program_output;
+  const hasExplicitCompileError =
+    (language === 'python' && /(SyntaxError|IndentationError|TabError)/.test(compilerMessage)) ||
+    (language !== 'python' && /\berror:/i.test(compilerMessage));
+  const compileError =
+    !!compilerMessage &&
+    !data.program_output &&
+    !programError &&
+    (rawExitCode !== 0 || hasDivByZeroDiag || hasExplicitCompileError);
 
   if (compileError) {
     return {
-      success:      false,
-      stdout:       '',
-      stderr:       compilerMessage || 'Compilation failed',
-      exitCode:     rawExitCode || 1,
-      signal:       data.signal || null,
-      killed:       false,
+      success: false,
+      stdout: '',
+      stderr: compilerMessage || 'Compilation failed',
+      exitCode: rawExitCode || 1,
+      signal: data.signal || null,
+      killed: false,
       compileError: true,
       timeMs,
-      engine:       'wandbox',
+      engine: 'wandbox',
     };
   }
 
@@ -381,18 +390,23 @@ async function runWithWandbox(code, stdin, language = 'c') {
     exitCode: rawExitCode,
     signal: data.signal,
     killed: rawKilled,
-    stderr: compilerMessage,
+    stderr: combinedStderr,
     stdout: rawStdout,
   });
 
+  const isPyWandboxSyntaxErr =
+    language === 'python' &&
+    rawExitCode !== 0 &&
+    /(SyntaxError|IndentationError|TabError)/.test(combinedStderr);
+
   return {
-    success:      norm.success,
-    stdout:       rawStdout,
-    stderr:       norm.stderr,
-    exitCode:     norm.exitCode,
-    signal:       norm.signal,
-    killed:       norm.killed,
-    compileError: false,
+    success: norm.success,
+    stdout: rawStdout,
+    stderr: norm.stderr,
+    exitCode: norm.exitCode,
+    signal: norm.signal,
+    killed: norm.killed,
+    compileError: isPyWandboxSyntaxErr,
     timeMs,
     engine: 'wandbox',
   };
@@ -533,12 +547,12 @@ async function runWithLocalGcc(code, stdin) {
       stdout: runStdout,
     });
     return {
-      success:      norm.success,
-      stdout:       runStdout.trimEnd(),
-      stderr:       norm.stderr,
-      exitCode:     norm.exitCode,
-      signal:       norm.signal,
-      killed:       norm.killed,
+      success: norm.success,
+      stdout: runStdout.trimEnd(),
+      stderr: norm.stderr,
+      exitCode: norm.exitCode,
+      signal: norm.signal,
+      killed: norm.killed,
       compileError: false,
       timeMs: Date.now() - startTime,
       engine: 'local-gcc',
@@ -723,7 +737,11 @@ async function runWithLocalPython(code, stdin) {
     });
 
     const cleanedStderr = runStderr.replace(new RegExp(tmpDir.replace(/\\/g, '\\\\'), 'g'), '').trim();
-    const isSyntaxError = runExit !== 0 && cleanedStderr.includes('SyntaxError');
+    const isSyntaxError = runExit !== 0 && (
+      cleanedStderr.includes('SyntaxError') ||
+      cleanedStderr.includes('IndentationError') ||
+      cleanedStderr.includes('TabError')
+    );
     const norm = normalizeProcessExit({
       exitCode: runExit,
       signal: runSignal,
@@ -732,12 +750,12 @@ async function runWithLocalPython(code, stdin) {
       stdout: runStdout,
     });
     return {
-      success:      norm.success,
-      stdout:       runStdout.trimEnd(),
-      stderr:       norm.stderr,
-      exitCode:     norm.exitCode,
-      signal:       norm.signal,
-      killed:       norm.killed,
+      success: norm.success,
+      stdout: runStdout.trimEnd(),
+      stderr: norm.stderr,
+      exitCode: norm.exitCode,
+      signal: norm.signal,
+      killed: norm.killed,
       compileError: isSyntaxError,
       timeMs: Date.now() - startTime,
       engine: 'local-python',

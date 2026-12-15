@@ -452,6 +452,7 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
   // Optional C syntax pre-check via local GCC (ground-truth compilation check, minimal tokens)
   let effectiveUserMessage = userMessage || '';
   const isAnalyzeMode = analysisMeta?.mode === 'analyze';
+  const isChatMode = analysisMeta?.mode === 'chat';
   if (isAnalyzeMode && analysisMeta?.language === 'c' && typeof userMessage === 'string') {
     const rawCode = userMessage
       .replace(/^Code:\r?\n/, '')
@@ -467,11 +468,12 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
   }
 
   // Prompt-injection / system-prompt-extraction guard for chat & tutor interactions
-  const sanitizedHistory = Array.isArray(reqMessages)
+  const rawSanitizedHistory = Array.isArray(reqMessages)
     ? reqMessages
       .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
       .map(m => ({ role: m.role, content: m.content }))
     : [];
+  const sanitizedHistory = isChatMode ? rawSanitizedHistory.slice(-4) : rawSanitizedHistory;
 
   const isPromptExtractionAttempt = (text) => {
     if (typeof text !== 'string' || !text.trim()) return false;
@@ -520,7 +522,7 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
 
     const payload = {
       model: modelToUse,
-      max_tokens: isAnalyzeMode ? 1024 : 4096,
+      max_tokens: isChatMode ? 400 : (isAnalyzeMode ? 1024 : 4096),
       ...(isAnalyzeMode ? { temperature: 0 } : {}),
       messages: chatMessages,
       ...(wantsJsonObject ? { response_format: { type: 'json_object' } } : {}),

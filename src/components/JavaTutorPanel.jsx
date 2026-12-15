@@ -4,6 +4,8 @@ import { JAVA_CURRICULUM, JAVA_LEVELS } from '../tutorDataJava';
 import { JavaTutorDiagram } from './JavaTutorDiagrams';
 import { callClaude, parseJSON, compileJava } from '../api';
 import { TUTOR_LOGIC_SYSTEM_PROMPT, TUTOR_CODE_SYSTEM_PROMPT, TUTOR_AI_SOLUTION_PROMPT } from '../constants';
+import { detectWrongLanguage, inferTutorStdin, formatTutorTerminalOutput, verifyTutorCode } from '../tutorVerifyUtils';
+import { loadCompletedTopics, markTopicCompleted } from '../tutorProgress';
 import { analyticsStore } from '../analytics';
 import { highlightJava } from '../highlight';
 import DOMPurify from 'dompurify';
@@ -75,9 +77,19 @@ export default function JavaTutorPanel({ onClose, onApplyToEditor }) {
   const [aiSolution, setAiSolution] = useState(null);  // { c_code, explanation, steps }
   const [isGeneratingAiSolution, setIsGeneratingAiSolution] = useState(false);
 
-  // Completed Topics (tracked in memory since no localStorage requirement)
+  // Completed Topics (persisted per user in Supabase user_analytics.tutor_progress + local cache)
   const [completedTopics, setCompletedTopics] = useState(new Set());
   const [showCompletionModal, setShowCompletionModal] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadCompletedTopics('java').then((saved) => {
+      if (!cancelled && saved.size > 0) {
+        setCompletedTopics(prev => new Set([...prev, ...saved]));
+      }
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   // ─── Voice / TTS State ───────────────────────────────────────────
   const voiceSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
@@ -90,16 +102,6 @@ export default function JavaTutorPanel({ onClose, onApplyToEditor }) {
   const [speechPitch, setSpeechPitch] = useState(1.05);
   const [showVoicePanel, setShowVoicePanel] = useState(false);
   const voicePanelRef = useRef(null);
-
-  // ─── Voice Input / Speech Recognition (STT) State ──────────────
-  const speechRecSupported = typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window);
-  const [isListening, setIsListening] = useState(false);
-  const [micRequesting, setMicRequesting] = useState(false); // true while getUserMedia popup is open
-  const [interimTranscript, setInterimTranscript] = useState('');
-  const [micError, setMicError] = useState(null);
-  const [micPermission, setMicPermission] = useState('unknown'); // 'unknown' | 'granted' | 'denied'
-  const recognitionRef = useRef(null);
-  const micStreamRef = useRef(null); // holds the getUserMedia stream until recognition starts
 
   const stepBodyRef = useRef(null);
 
@@ -137,7 +139,7 @@ export default function JavaTutorPanel({ onClose, onApplyToEditor }) {
     loadVoices();
     window.speechSynthesis.onvoiceschanged = loadVoices;
     return () => { window.speechSynthesis.onvoiceschanged = null; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [voiceSupported]);
 
   // ─── Stop speech when topic or panel changes ──────────────────────
@@ -244,7 +246,7 @@ export default function JavaTutorPanel({ onClose, onApplyToEditor }) {
     if (voice) utter.voice = voice;
 
     utter.onstart = () => { setIsSpeaking(true); setIsPaused(false); setActiveSpeakingSection(sectionKey); };
-    utter.onend   = () => { setIsSpeaking(false); setIsPaused(false); setActiveSpeakingSection(null); };
+    utter.onend = () => { setIsSpeaking(false); setIsPaused(false); setActiveSpeakingSection(null); };
     utter.onerror = () => { setIsSpeaking(false); setIsPaused(false); setActiveSpeakingSection(null); };
 
     window.speechSynthesis.speak(utter);
@@ -282,142 +284,6 @@ export default function JavaTutorPanel({ onClose, onApplyToEditor }) {
     window.speechSynthesis.speak(utter);
   }, [selectedVoiceURI, speechRate, speechPitch, availableVoices, selectedTopicId, speakSection]);
 
-  // ─── Speech Recognition (Voice Dictation) Handler ─────────────
-  // Step 1: always request getUserMedia first so the browser shows its
-  // native permission popup. Only AFTER the user grants (or we detect
-  // it was already granted) do we start SpeechRecognition.
-  const startRecognitionEngine = useCallback(() => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const recognition = new SpeechRecognition();
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.lang = 'en-US';
-    recognition.maxAlternatives = 1;
-
-    recognition.onstart = () => {
-      setIsListening(true);
-      setMicRequesting(false);
-      setInterimTranscript('');
-      setMicError(null);
-      // Release the getUserMedia stream — recognition has its own track now
-      if (micStreamRef.current) {
-        micStreamRef.current.getTracks().forEach(t => t.stop());
-        micStreamRef.current = null;
-      }
-    };
-
-    recognition.onresult = (event) => {
-      let finalChunk = '';
-      let currentInterim = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const t = event.results[i][0].transcript;
-        if (event.results[i].isFinal) finalChunk += t + ' ';
-        else currentInterim += t;
-      }
-      if (finalChunk) {
-        setLogicText(prev => {
-          const trimmed = prev.trim();
-          return trimmed ? `${trimmed} ${finalChunk.trim()}` : finalChunk.trim();
-        });
-      }
-      setInterimTranscript(currentInterim);
-    };
-
-    recognition.onerror = (event) => {
-      console.error('Speech recognition error:', event.error);
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        setMicPermission('denied');
-        setMicError('Microphone access was blocked. Click the 🔒 icon in your browser address bar, set Microphone to Allow, then try again.');
-      } else if (event.error === 'audio-capture') {
-        setMicError('No microphone detected. Please connect a microphone and try again.');
-      } else if (event.error !== 'no-speech') {
-        setMicError(`Voice input error: ${event.error}. Please try again.`);
-      }
-      setIsListening(false);
-      setMicRequesting(false);
-      setInterimTranscript('');
-    };
-
-    recognition.onend = () => {
-      setIsListening(false);
-      setMicRequesting(false);
-      setInterimTranscript('');
-    };
-
-    recognitionRef.current = recognition;
-    try {
-      recognition.start();
-    } catch (err) {
-      console.error('Failed to start SpeechRecognition:', err);
-      setIsListening(false);
-      setMicRequesting(false);
-      setMicError('Could not start voice input. Please refresh the page and try again.');
-    }
-  }, []);
-
-  const toggleListening = useCallback(async () => {
-    if (!speechRecSupported) {
-      setMicError('Speech recognition is not supported in your browser. Please use Google Chrome or Microsoft Edge.');
-      return;
-    }
-
-    // ── STOP path ──
-    if (isListening) {
-      if (recognitionRef.current) {
-        try { recognitionRef.current.stop(); } catch (e) { /* ignore */ }
-      }
-      setIsListening(false);
-      setInterimTranscript('');
-      return;
-    }
-
-    // Don't double-fire while popup is already open
-    if (micRequesting) return;
-
-    // Stop TTS so the mic doesn't capture teacher voice
-    if (voiceSupported) window.speechSynthesis.cancel();
-    setIsSpeaking(false);
-    setIsPaused(false);
-    setActiveSpeakingSection(null);
-    setMicError(null);
-
-    // ── Show "Requesting access" immediately while popup opens ──
-    setMicRequesting(true);
-
-    // ── getUserMedia triggers the native browser permission popup ──
-    // If already granted: resolves instantly (no popup)
-    // If first time / prompt: shows the Allow/Block popup
-    // If blocked: throws NotAllowedError
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      micStreamRef.current = stream;
-      setMicPermission('granted');
-      // micRequesting stays true until recognition.onstart fires
-      startRecognitionEngine();
-    } catch (err) {
-      const isDenied = err.name === 'NotAllowedError' || err.name === 'SecurityError';
-      const isNoMic  = err.name === 'NotFoundError'  || err.name === 'DevicesNotFoundError';
-      setMicPermission(isDenied ? 'denied' : 'unknown');
-      setMicRequesting(false);
-      if (isDenied) {
-        setMicError('🔒 Microphone access denied. Click the lock icon in your browser address bar → set Microphone to "Allow" → then click Speak Your Logic again.');
-      } else if (isNoMic) {
-        setMicError('No microphone found. Please connect a microphone and try again.');
-      } else {
-        setMicError(`Could not access microphone: ${err.message}`);
-      }
-    }
-  }, [speechRecSupported, isListening, micRequesting, voiceSupported, startRecognitionEngine]);
-
-  // Clean up recognition on unmount or topic change
-  useEffect(() => {
-    return () => {
-      if (recognitionRef.current) {
-        try { recognitionRef.current.stop(); } catch (e) { console.error(e); }
-      }
-    };
-  }, [selectedTopicId]);
-
   // Retrieve current topic details
   const currentTopic = useMemo(() => {
     return JAVA_CURRICULUM[selectedTopicId] || JAVA_CURRICULUM['java-hello-world'] || Object.values(JAVA_CURRICULUM)[0];
@@ -443,13 +309,6 @@ export default function JavaTutorPanel({ onClose, onApplyToEditor }) {
     setAiSolution(null);
     setIsGeneratingAiSolution(false);
 
-    if (recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch (e) { console.error(e); }
-    }
-    setIsListening(false);
-    setInterimTranscript('');
-    setMicError(null);
-
     const topic = JAVA_CURRICULUM[topicId] || JAVA_CURRICULUM['java-hello-world'] || Object.values(JAVA_CURRICULUM)[0];
     // Do NOT pre-fill with reference solution — students must write their own code
     setCodeText(`public class Main {\n    public static void main(String[] args) {\n        // Write your solution for: ${topic?.title || 'Java'}\n    }\n}\n`);
@@ -462,7 +321,7 @@ export default function JavaTutorPanel({ onClose, onApplyToEditor }) {
     return Object.values(JAVA_CURRICULUM)
       .filter(topic => {
         const matchesSearch = topic.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                              topic.category.toLowerCase().includes(searchQuery.toLowerCase());
+          topic.category.toLowerCase().includes(searchQuery.toLowerCase());
         const matchesLevel = selectedLevel === 0 || topic.levelNum === selectedLevel;
         return matchesSearch && matchesLevel;
       })
@@ -472,7 +331,7 @@ export default function JavaTutorPanel({ onClose, onApplyToEditor }) {
   // Step 2 Quiz submission
   const handleSubmitQuiz = () => {
     if (!currentTopic.quiz) return;
-    
+
     // Check if all questions are answered
     const allAnswered = currentTopic.quiz.every(q => quizAnswers[q.id] !== undefined);
     if (!allAnswered) {
@@ -551,18 +410,7 @@ ${logicText}
   };
 
   // ── Java-language detector ────────────────────────────────────────
-  // Returns the detected language name if clearly non-Java, otherwise null.
-  const detectNonJava = (code) => {
-    const stripped = code.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
-    // Python
-    if (/^def \w+\s*\(/.test(stripped) || /^import \w/.test(stripped) || /^from \w+ import/.test(stripped) ||
-        /^elif /.test(stripped) || /\bprint\s*\(/.test(stripped) && !/System\.out/.test(stripped)) return 'Python';
-    // C (procedural without class)
-    if (/#include\s*<stdio\.h>/.test(code) || (/\bint\s+main\s*\(/.test(stripped) && !/class\s+\w+/.test(stripped))) return 'C';
-    // JavaScript
-    if (/\bconsole\.log\s*\(/.test(stripped) || /^(const|let|var) \w+ =/m.test(stripped) || /=>/.test(stripped)) return 'JavaScript';
-    return null;
-  };
+  const detectNonJava = (code) => detectWrongLanguage('Java', code);
 
   // ── AI-personalized solution based on student's current code ──────
   const handleGenerateAiSolution = async () => {
@@ -624,21 +472,18 @@ ${currentTopic.referenceSolution}
       setLangWarning(detected);
       return;
     }
+    if (!codeText.trim()) {
+      setTerminalOutput('Please write some Java code before running.');
+      return;
+    }
     setLangWarning(null);
     setIsRunningCode(true);
-    setTerminalOutput('Compiling and executing code...');
+    setTerminalOutput('Compiling and executing Java code...');
 
     try {
-      const result = await compileJava(codeText, stdinText);
-      if (result.compileError) {
-        setTerminalOutput(`[COMPILE ERROR]\n${result.stderr}`);
-      } else {
-        let output = '';
-        if (result.stdout) output += result.stdout;
-        if (result.stderr) output += `\n[STDERR]\n${result.stderr}`;
-        if (!result.stdout && !result.stderr) output = '(Program completed with no output)';
-        setTerminalOutput(output);
-      }
+      const { stdin: effectiveStdin, usedSample } = inferTutorStdin(codeText, stdinText, 'Java');
+      const result = await compileJava(codeText, effectiveStdin);
+      setTerminalOutput(formatTutorTerminalOutput(result, usedSample));
     } catch (err) {
       setTerminalOutput(`Execution failed: ${err.message}`);
     } finally {
@@ -646,7 +491,7 @@ ${currentTopic.referenceSolution}
     }
   };
 
-  // Step 4 Code validation call
+  // Step 4 Code validation call — compiles/runs Java code FIRST, then asks AI to judge logic + output
   const handleVerifyCode = async () => {
     const detected = detectNonJava(codeText);
     if (detected) {
@@ -654,49 +499,41 @@ ${currentTopic.referenceSolution}
       return;
     }
     setLangWarning(null);
-
-    const stats = analyticsStore.getStats();
-    if (analyticsStore.isLimitReached()) {
-      setCodeResult({
-        correct: false,
-        feedback: `You have used ${stats.ai_tokens_used}/${stats.token_limit} tokens according to your limit for AI analysis.`,
-        issues: []
-      });
-      return;
-    }
-
     setIsValidatingCode(true);
     setCodeResult(null);
 
     try {
-      const userPrompt = `
-Concept: ${currentTopic.title}
-Reference Solution:
-"""
-${currentTopic.referenceSolution}
-"""
+      const { terminalOutput: runOut, result } = await verifyTutorCode({
+        language: 'Java',
+        code: codeText,
+        stdin: stdinText,
+        topic: currentTopic,
+        compileFn: compileJava,
+        callAiFn: callClaude,
+        parseJsonFn: parseJSON,
+        systemPrompt: TUTOR_CODE_SYSTEM_PROMPT('Java'),
+        analyticsStore,
+      });
 
-Student's Submitted Code:
-"""
-${codeText}
-"""
-`;
+      if (runOut) setTerminalOutput(runOut);
+      setCodeResult(result);
 
-      const responseString = await callClaude(TUTOR_CODE_SYSTEM_PROMPT('Java'), userPrompt);
-      const parsed = parseJSON(responseString);
-      setCodeResult(parsed);
-
-      if (parsed.correct) {
-        // Mark topic completed
+      if (result.correct) {
         setCompletedTopics(prev => {
           const next = new Set(prev);
           next.add(selectedTopicId);
           return next;
         });
+        markTopicCompleted('java', selectedTopicId).then((synced) => {
+          if (synced.size > 0) {
+            setCompletedTopics(prev => new Set([...prev, ...synced]));
+          }
+        });
         setShowCompletionModal(true);
       }
     } catch (err) {
       console.error(err);
+      const stats = analyticsStore.getStats();
       if (err.message.includes('Limit Reached') || err.message.includes('limit reached') || analyticsStore.isLimitReached()) {
         setCodeResult({
           correct: false,
@@ -707,7 +544,7 @@ ${codeText}
         setCodeResult({
           correct: false,
           feedback: `Verification failed: ${err.message || err}. Please try again.`,
-          issues: [{ line: null, description: "Check connection to backend / Groq AI proxy." }]
+          issues: [{ line: null, description: "Check connection to backend / AI proxy." }]
         });
       }
     } finally {
@@ -734,7 +571,7 @@ ${codeText}
     <>
       <div className={styles.backdrop} onClick={onClose} />
       <div className={styles.tutorContainer} data-mobile-view={mobileTutorView}>
-        
+
         {/* ─── Sidebar (Topic Picker) ─── */}
         <div className={styles.sidebar} data-mobile-hidden={mobileTutorView === 'steps' ? 'true' : 'false'}>
 
@@ -748,12 +585,12 @@ ${codeText}
             <div className={styles.sidebarTitle}>
               <span>AI Study Tutor</span>
             </div>
-            
+
             {/* Search */}
             <div className={styles.searchBar}>
-              <input 
-                type="text" 
-                placeholder="Search concepts..." 
+              <input
+                type="text"
+                placeholder="Search concepts..."
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 className={styles.searchInput}
@@ -763,7 +600,7 @@ ${codeText}
 
           {/* Level Filter Tabs */}
           <div className={styles.levelTabs}>
-            <button 
+            <button
               className={`${styles.levelTab} ${selectedLevel === 0 ? styles.levelTabActive : ''}`}
               style={{ backgroundColor: selectedLevel === 0 ? '#4f46e5' : '#f1f5f9', color: selectedLevel === 0 ? '#ffffff' : '#475569' }}
               onClick={() => setSelectedLevel(0)}
@@ -794,7 +631,7 @@ ${codeText}
                 const isActive = topic.id === selectedTopicId;
                 const isDone = completedTopics.has(topic.id);
                 const lvlColor = JAVA_LEVELS[topic.levelNum]?.color || '#6366f1';
-                
+
                 return (
                   <div
                     key={topic.id}
@@ -823,7 +660,7 @@ ${codeText}
 
         {/* ─── Main Panel Content ─── */}
         <div className={styles.mainContent} data-mobile-hidden={mobileTutorView === 'topics' ? 'true' : 'false'}>
-          
+
           {/* Mobile-only top navigation bar for steps view */}
           <div className={styles.mobileStepsHeader}>
             <button
@@ -844,11 +681,11 @@ ${codeText}
           {/* Header */}
           <div className={styles.mainHeader}>
             <div className={styles.headerLeft}>
-              <span 
+              <span
                 className={styles.headerCategoryBadge}
-                style={{ 
-                  backgroundColor: `${JAVA_LEVELS[currentTopic.levelNum]?.color}15`, 
-                  color: JAVA_LEVELS[currentTopic.levelNum]?.color 
+                style={{
+                  backgroundColor: `${JAVA_LEVELS[currentTopic.levelNum]?.color}15`,
+                  color: JAVA_LEVELS[currentTopic.levelNum]?.color
                 }}
               >
                 Level {currentTopic.levelNum} • {currentTopic.category}
@@ -994,7 +831,7 @@ ${codeText}
 
           {/* Step Progress Navigator */}
           <div className={styles.stepNav}>
-            <button 
+            <button
               type="button"
               className={`${styles.stepNavItem} ${step === 1 ? styles.stepNavActive : ''} ${step > 1 ? styles.stepNavDone : ''}`}
               onClick={() => setStep(1)}
@@ -1004,7 +841,7 @@ ${codeText}
               <span className={styles.stepLabelShort}>Concept</span>
             </button>
             <div className={styles.stepNavSeparator} />
-            <button 
+            <button
               type="button"
               className={`${styles.stepNavItem} ${step === 2 ? styles.stepNavActive : ''} ${step > 2 ? styles.stepNavDone : ''}`}
               onClick={() => setStep(2)}
@@ -1014,7 +851,7 @@ ${codeText}
               <span className={styles.stepLabelShort}>Quiz</span>
             </button>
             <div className={styles.stepNavSeparator} />
-            <button 
+            <button
               type="button"
               className={`${styles.stepNavItem} ${step === 3 ? styles.stepNavActive : ''} ${step > 3 ? styles.stepNavDone : ''}`}
               onClick={() => setStep(3)}
@@ -1024,7 +861,7 @@ ${codeText}
               <span className={styles.stepLabelShort}>Logic</span>
             </button>
             <div className={styles.stepNavSeparator} />
-            <button 
+            <button
               type="button"
               className={`${styles.stepNavItem} ${step === 4 ? styles.stepNavActive : ''} ${step > 4 ? styles.stepNavDone : ''}`}
               onClick={() => setStep(4)}
@@ -1037,7 +874,7 @@ ${codeText}
 
           {/* Scrollable Step Content */}
           <div ref={stepBodyRef} className={styles.stepBody}>
-            
+
             {/* STEP 1: LEARN CONCEPT */}
             {step === 1 && (
               <div className={styles.conceptGrid}>
@@ -1133,8 +970,8 @@ ${codeText}
                       <div className={styles.metaBox}>
                         <div className={styles.metaLabel}>Time Complexity</div>
                         <div className={styles.metaValue}>
-                          {typeof currentTopic?.concept?.timeComplexity === 'object' 
-                            ? currentTopic?.concept?.timeComplexity?.average || 'O(1)' 
+                          {typeof currentTopic?.concept?.timeComplexity === 'object'
+                            ? currentTopic?.concept?.timeComplexity?.average || 'O(1)'
                             : currentTopic?.concept?.timeComplexity || 'O(1)'}
                         </div>
                       </div>
@@ -1175,7 +1012,7 @@ ${codeText}
                               {q.difficulty}
                             </span>
                           </div>
-                          
+
                           {/* Visual progress bar */}
                           <div style={{
                             height: '8px',
@@ -1201,13 +1038,13 @@ ${codeText}
                             <span style={{ flex: 1 }}>{q.question}</span>
                             <SpeakerBtn sectionKey="quizQuestion" activeSpeakingSection={activeSpeakingSection} onSpeak={speakSection} onStop={handleStopSpeech} isSpeaking={isSpeaking} />
                           </h2>
-                          
+
                           <div className={styles.quizOptions} style={{ margin: 0 }}>
                             {q.options.map((option, optIdx) => {
                               const isSelected = selectedOptionIdx === optIdx;
                               const isCorrect = q.correct === optIdx;
                               let optionClass = styles.quizOption;
-                              
+
                               if (isAnswerChecked) {
                                 if (isCorrect) optionClass += ` ${styles.quizOptionCorrect}`;
                                 else if (isSelected) optionClass += ` ${styles.quizOptionIncorrect}`;
@@ -1329,7 +1166,7 @@ ${codeText}
                           <div style={{ fontSize: '48px', animation: 'bounce 1.5s infinite' }}>
                             {score === total ? '★' : (score >= total * 0.6 ? '◆' : '○')}
                           </div>
-                          
+
                           <h2 style={{ fontSize: '22px', fontWeight: '800', color: '#0f172a', margin: 0 }}>
                             {score === total ? 'Perfect Score!' : 'Quiz Completed!'}
                           </h2>
@@ -1363,10 +1200,10 @@ ${codeText}
                           </div>
 
                           <p className={styles.whatIsItText} style={{ margin: 0, color: '#475569' }}>
-                            {score === total 
-                              ? 'Unbelievable job! You got every question correct. You are fully prepared to start the practical steps.' 
-                              : (score >= total * 0.6 
-                                ? 'Well done! You got a solid grasp of this concept. Feel free to review your mistakes or proceed.' 
+                            {score === total
+                              ? 'Unbelievable job! You got every question correct. You are fully prepared to start the practical steps.'
+                              : (score >= total * 0.6
+                                ? 'Well done! You got a solid grasp of this concept. Feel free to review your mistakes or proceed.'
                                 : 'Take some time to review the concepts and try again to improve your score.')
                             }
                           </p>
@@ -1419,14 +1256,14 @@ ${codeText}
                           <h3 style={{ fontSize: '15px', fontWeight: '800', color: '#1e293b', margin: 0, borderBottom: '1px solid #f1f5f9', paddingBottom: '10px' }}>
                             Questions Review
                           </h3>
-                          
+
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                             {currentTopic.quiz.map((question, idx) => {
                               const uAns = quizAnswers[question.id];
                               const isCorrect = uAns === question.correct;
                               return (
-                                <div 
-                                  key={question.id} 
+                                <div
+                                  key={question.id}
                                   style={{
                                     border: '1.5px solid',
                                     borderColor: isCorrect ? '#a7f3d0' : '#fca5a5',
@@ -1471,13 +1308,13 @@ ${codeText}
                                     )}
                                   </div>
 
-                                  <div style={{ 
-                                    fontSize: '12.5px', 
-                                    color: '#475569', 
+                                  <div style={{
+                                    fontSize: '12.5px',
+                                    color: '#475569',
                                     borderTop: '1px dashed',
                                     borderColor: isCorrect ? '#a7f3d0' : '#fca5a5',
-                                    paddingTop: '8px', 
-                                    paddingLeft: '28px' 
+                                    paddingTop: '8px',
+                                    paddingLeft: '28px'
                                   }}>
                                     {question.explanation}
                                   </div>
@@ -1502,109 +1339,12 @@ ${codeText}
                     <SpeakerBtn sectionKey="logicHints" activeSpeakingSection={activeSpeakingSection} onSpeak={speakSection} onStop={handleStopSpeech} isSpeaking={isSpeaking} />
                   </h2>
                   <p className={styles.whatIsItText} style={{ marginBottom: '16px' }}>
-                    Describe your algorithm, pseudocode, or step-by-step approach to solve the <strong>{currentTopic.title}</strong> challenge. 
-                    You can type below or click <strong>🎙️ Speak Your Logic</strong> to describe it out loud!
+                    Describe your algorithm, pseudocode, or step-by-step approach to solve the <strong>{currentTopic.title}</strong> challenge below.
                   </p>
-                  
-                  {/* Voice Dictation Control Bar */}
-                  <div className={styles.voiceDictationBar}>
-                    <button
-                      type="button"
-                      className={`${styles.micDictateBtn}
-                        ${isListening ? styles.micDictateBtnActive : ''}
-                        ${micRequesting ? styles.micDictateBtnRequesting : ''}
-                        ${micPermission === 'denied' && !micRequesting ? styles.micDictateBtnDenied : ''}`}
-                      onClick={toggleListening}
-                      disabled={micRequesting}
-                      title={
-                        isListening ? 'Click to stop listening' :
-                        micRequesting ? 'Waiting for microphone permission...' :
-                        micPermission === 'denied' ? 'Mic blocked — click to retry after allowing access in browser settings' :
-                        'Click to speak your logic — browser will ask for microphone permission'
-                      }
-                    >
-                      {isListening ? (
-                        <>
-                          <span className={styles.micPulseDot} />
-                          ⏹ Stop Listening
-                        </>
-                      ) : micRequesting ? (
-                        <>
-                          <span className={styles.micSpinner} />
-                          Requesting mic access...
-                        </>
-                      ) : micPermission === 'denied' ? (
-                        <>
-                          🔒 Mic Blocked — Click to Retry
-                        </>
-                      ) : (
-                        <>
-                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
-                            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-                            <line x1="12" y1="19" x2="12" y2="22"/>
-                          </svg>
-                          🎙️ Speak Your Logic
-                        </>
-                      )}
-                    </button>
-
-                    {logicText && !isListening && !micRequesting && (
-                      <button
-                        type="button"
-                        className={styles.clearDictationBtn}
-                        onClick={() => { setLogicText(''); setInterimTranscript(''); }}
-                        title="Clear text"
-                      >
-                        Clear Text
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Permission request in-progress banner */}
-                  {micRequesting && (
-                    <div className={styles.micRequestingBanner}>
-                      <span className={styles.micRequestingSpinnerRing} />
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: '13px' }}>Waiting for your permission...</div>
-                        <div style={{ fontSize: '12px', opacity: 0.85, marginTop: '2px' }}>
-                          A browser popup is asking for microphone access. Click <strong>Allow</strong> to start recording.
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Live Interim Transcript Banner */}
-                  {isListening && (
-                    <div className={styles.interimBanner}>
-                      <span className={styles.interimPulseRing} />
-                      <div style={{ flex: 1 }}>
-                        <div className={styles.interimStatusText}>
-                          🎤 Listening... Speak your algorithm out loud.
-                        </div>
-                        {interimTranscript ? (
-                          <div className={styles.interimLiveText}>
-                            &ldquo;{interimTranscript}&rdquo;
-                          </div>
-                        ) : (
-                          <div className={styles.interimLiveText} style={{ opacity: 0.7 }}>
-                            (Say something like: &ldquo;First I will read the input. Then I will loop from 1 to N...&rdquo;)
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Mic Error Banner */}
-                  {micError && !micRequesting && (
-                    <div className={`${styles.micErrorBanner} ${micPermission === 'denied' ? styles.micErrorBannerDenied : ''}`}>
-                      {micError}
-                    </div>
-                  )}
 
                   <textarea
                     className={styles.tutorTextarea}
-                    placeholder="Example: First, read the input. Then, loop from 1 to n. Check if n is divisible... (Or click Speak Your Logic above to dictate using your voice!)"
+                    placeholder="Example: First, read the input. Then, loop from 1 to n. Check if n is divisible..."
                     value={logicText}
                     onChange={e => setLogicText(e.target.value)}
                   />
@@ -1633,7 +1373,7 @@ ${codeText}
                       {logicResult.correct ? 'Logic Approved!' : 'Logic Review Needed'}
                     </h3>
                     <p style={{ fontSize: '13.5px', lineHeight: '1.5' }}>{logicResult.feedback}</p>
-                    
+
                     {logicResult.hints && logicResult.hints.length > 0 && (
                       <div>
                         <h4 className={styles.hintsTitle}>Suggestions to improve:</h4>
@@ -1678,11 +1418,11 @@ ${codeText}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                 <div className={`${styles.card} ${activeSpeakingSection === 'codeChallenge' ? styles.cardSpeaking : ''}`}>
                   <h2 className={styles.cardTitle}>
-                    Implement in C
+                    Implement in Java
                     <SpeakerBtn sectionKey="codeChallenge" activeSpeakingSection={activeSpeakingSection} onSpeak={speakSection} onStop={handleStopSpeech} isSpeaking={isSpeaking} />
                   </h2>
                   <p className={styles.whatIsItText} style={{ marginBottom: '16px' }}>
-                    Write your C solution for <strong>{currentTopic.title}</strong>.
+                    Write your Java solution for <strong>{currentTopic.title}</strong>.
                     Run it against inputs, then verify with AI. Need help? Use <strong>Give Full Solution</strong> below.
                   </p>
 
@@ -1708,11 +1448,11 @@ ${codeText}
                       <span style={{ fontSize: '20px', lineHeight: 1 }}>⚠️</span>
                       <div style={{ flex: 1 }}>
                         <div style={{ fontWeight: 700, fontSize: '13.5px', color: '#9a3412', marginBottom: '4px' }}>
-                          {langWarning} code detected — please write C only!
+                          {langWarning} code detected — please write Java only!
                         </div>
                         <div style={{ fontSize: '12.5px', color: '#c2410c', lineHeight: 1.45 }}>
-                          This is a C programming course. Your editor must contain valid C code (using <code style={{ fontFamily: 'JetBrains Mono, monospace', background: '#fed7aa', padding: '1px 4px', borderRadius: '4px' }}>#include</code>, <code style={{ fontFamily: 'JetBrains Mono, monospace', background: '#fed7aa', padding: '1px 4px', borderRadius: '4px' }}>int main()</code>, etc.).
-                          Please rewrite your solution in C before running or verifying.
+                          This is a Java programming course. Your editor must contain valid Java code (using <code style={{ fontFamily: 'JetBrains Mono, monospace', background: '#fed7aa', padding: '1px 4px', borderRadius: '4px' }}>public class Main</code>, <code style={{ fontFamily: 'JetBrains Mono, monospace', background: '#fed7aa', padding: '1px 4px', borderRadius: '4px' }}>public static void main</code>, etc.).
+                          Please rewrite your solution in Java before running or verifying.
                         </div>
                       </div>
                       <button
@@ -1727,16 +1467,50 @@ ${codeText}
                     </div>
                   )}
 
+                  {/* Optional stdin input for interactive programs */}
+                  <div style={{ marginTop: '12px' }}>
+                    <label htmlFor="java-tutor-stdin" style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#64748b', marginBottom: '4px' }}>
+                      Program Input (stdin, optional)
+                    </label>
+                    <textarea
+                      id="java-tutor-stdin"
+                      value={stdinText}
+                      onChange={(e) => setStdinText(e.target.value)}
+                      placeholder="Enter sample inputs (space or newline separated) if your code uses Scanner..."
+                      rows={2}
+                      style={{
+                        width: '100%',
+                        boxSizing: 'border-box',
+                        fontFamily: 'JetBrains Mono, monospace',
+                        fontSize: '12.5px',
+                        padding: '8px 12px',
+                        borderRadius: '8px',
+                        border: '1.5px solid #cbd5e1',
+                        background: '#f8fafc',
+                        color: '#0f172a',
+                        resize: 'vertical',
+                      }}
+                    />
+                  </div>
+
                   {/* Primary action row */}
-                  <div className={styles.actionRow}>
+                  <div className={styles.actionRow} style={{ flexWrap: 'wrap', alignItems: 'center' }}>
                     <button
-                      className={`${styles.primaryButton} ${isValidatingCode ? styles.buttonDisabled : ''}`}
+                      className={`${styles.secondaryButton} ${isRunningCode || isValidatingCode ? styles.buttonDisabled : ''}`}
+                      onClick={handleRunCode}
+                      disabled={isRunningCode || isValidatingCode}
+                    >
+                      {isRunningCode ? 'Running...' : '▶ Run Code'}
+                    </button>
+                    <button
+                      className={`${styles.primaryButton} ${isValidatingCode || isRunningCode ? styles.buttonDisabled : ''}`}
                       onClick={handleVerifyCode}
+                      disabled={isValidatingCode || isRunningCode}
                     >
                       {isValidatingCode ? (
                         <>
                           <div className={styles.loadingSpinner} />
-                          Verifying code...
+                          Compiling & verifying...
                         </>
                       ) : (
                         'Verify Solution'
@@ -1970,8 +1744,8 @@ ${codeText}
 
           {/* Footer controls */}
           <div className={styles.footer}>
-            <button 
-              className={styles.secondaryButton} 
+            <button
+              className={styles.secondaryButton}
               disabled={step === 1}
               onClick={() => setStep(prev => prev - 1)}
             >
@@ -1980,7 +1754,7 @@ ${codeText}
             <span style={{ alignSelf: 'center', fontSize: '12px', color: '#94a3b8', fontWeight: '600' }}>
               Step {step} of 4
             </span>
-            <button 
+            <button
               className={styles.primaryButton}
               disabled={step === 4}
               onClick={() => setStep(prev => prev + 1)}
@@ -1996,17 +1770,17 @@ ${codeText}
                 <div className={styles.completionEmoji}>★</div>
                 <h2 className={styles.completionTitle}>Concept Mastered!</h2>
                 <p className={styles.completionDesc}>
-                  Incredible job! You have fully completed the <strong>{currentTopic.title}</strong> module. 
+                  Incredible job! You have fully completed the <strong>{currentTopic.title}</strong> module.
                   Your logic was verified, and your Java code compiler run was approved by AI.
                 </p>
                 <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
-                  <button 
+                  <button
                     className={styles.secondaryButton}
                     onClick={() => setShowCompletionModal(false)}
                   >
                     Keep Coding
                   </button>
-                  <button 
+                  <button
                     className={styles.primaryButton}
                     onClick={handleNextTopic}
                   >
@@ -2037,7 +1811,7 @@ function TutorCodeEditor({ code, onChange }) {
     const ta = textareaRef.current;
     if (!ta) return;
     if (preRef.current) {
-      preRef.current.scrollTop  = ta.scrollTop;
+      preRef.current.scrollTop = ta.scrollTop;
       preRef.current.scrollLeft = ta.scrollLeft;
     }
     if (gutterRef.current) {
@@ -2073,7 +1847,7 @@ function TutorCodeEditor({ code, onChange }) {
       const lineStart = code.lastIndexOf('\n', start - 1) + 1;
       const match = code.slice(lineStart).match(/^[ \t]*/);
       const indent = match ? match[0] : '';
-      
+
       const charBefore = code[start - 1];
       const charAfter = code[start];
 

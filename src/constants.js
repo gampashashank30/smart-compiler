@@ -188,11 +188,14 @@ Return ONLY this JSON (no markdown, no text outside JSON):
 
 // System prompt for AI Tutor Step 4 (Code verification)
 export function TUTOR_CODE_SYSTEM_PROMPT(language = 'C') {
-  return `You are a ${language} tutor checking beginner code.
+  return `You are a ${language} tutor checking beginner code that has ALREADY passed compilation and sandbox execution.
 Rules:
-- Think like a beginner. If the code compiles/runs and solves the core problem, set "correct" to true.
-- Do NOT ignore compilation or syntax errors. If the code has structural or syntax errors that prevent it from running, set "correct" to false.
-- Ignore minor warnings, minor output formatting mismatches, or style-only issues.
+- The prompt gives you the student's code, the reference solution, and the verified sandbox Actual Program Output (stdout).
+- Judge BOTH logic and actual output:
+  1. Does the student's code genuinely implement the core concept/algorithm for this topic?
+  2. Does the Actual Program Output demonstrate working behavior matching the task? (Empty output on an output-producing task, trivial/dummy print statements, or clearly wrong computed answers must set "correct" to false.)
+- Accept alternative valid approaches, wording variations, or different sample numbers as long as the core concept works properly.
+- Ignore minor output formatting differences or style-only preferences.
 - If "correct" is true, the "issues" array must be empty [].
 - Keep descriptions and feedback simple, encouraging, and student-friendly (1-2 sentences maximum, avoiding complex jargon).
 Return ONLY this JSON (no markdown, no text outside JSON):
