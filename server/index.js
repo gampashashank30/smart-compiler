@@ -649,37 +649,6 @@ async function requireAdmin(req, res) {
 }
 
 /**
- * Records a persistent admin action in public.admin_audit_logs (best-effort).
- */
-async function logAdminAction({ adminEmail, action, targetUserId = null, targetEmail = null, details = {} }) {
-  if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) return;
-  try {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/admin_audit_logs`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
-        'apikey': SUPABASE_SERVICE_KEY,
-        'Content-Type': 'application/json',
-        'Prefer': 'return=minimal',
-      },
-      body: JSON.stringify({
-        admin_email: adminEmail,
-        action,
-        target_user_id: targetUserId,
-        target_email: targetEmail,
-        details,
-      }),
-    });
-    if (!r.ok) {
-      const txt = await r.text().catch(() => '');
-      console.warn('[AdminAudit] Failed to insert audit log:', r.status, txt);
-    }
-  } catch (err) {
-    console.warn('[AdminAudit] Unexpected error:', err.message);
-  }
-}
-
-/**
  * Aggregates per-user, per-language bug counts from Supabase.
  * Uses fast RPC `get_admin_bug_counts_by_lang`, with paginated bug_events fallback.
  */
@@ -849,20 +818,15 @@ app.patch('/api/admin/set-token-limit', adminLimiter, async (req, res) => {
     return res.status(503).json({ error: 'SUPABASE_SERVICE_KEY not configured on server' });
   }
   try {
-    const [statsRes, userRes] = await Promise.all([
-      fetch(`${SUPABASE_URL}/rest/v1/user_stats?id=eq.${userId}&select=id,ai_tokens_used,token_limit`, {
+    const statsRes = await fetch(
+      `${SUPABASE_URL}/rest/v1/user_stats?id=eq.${userId}&select=id,ai_tokens_used,token_limit`,
+      {
         headers: {
           'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
           'apikey': SUPABASE_SERVICE_KEY,
         },
-      }),
-      fetch(`${SUPABASE_URL}/rest/v1/user_analytics?id=eq.${userId}&select=email`, {
-        headers: {
-          'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
-          'apikey': SUPABASE_SERVICE_KEY,
-        },
-      }),
-    ]);
+      }
+    );
 
     if (!statsRes.ok) {
       const errText = await statsRes.text();
@@ -875,9 +839,6 @@ app.patch('/api/admin/set-token-limit', adminLimiter, async (req, res) => {
       return res.status(404).json({ error: 'User stats record not found' });
     }
 
-    const uaRows = userRes.ok ? await userRes.json().catch(() => []) : [];
-    const targetEmail = uaRows[0]?.email || null;
-    const prevLimit = statsRows[0].token_limit ?? 15000;
     const tokensUsed = statsRows[0].ai_tokens_used ?? 0;
 
     if (newLimit < tokensUsed) {
@@ -906,14 +867,6 @@ app.patch('/api/admin/set-token-limit', adminLimiter, async (req, res) => {
       return res.status(502).json({ error: 'Database error' });
     }
 
-    await logAdminAction({
-      adminEmail: admin.user.email.toLowerCase(),
-      action: 'set_token_limit',
-      targetUserId: userId,
-      targetEmail,
-      details: { previous_limit: prevLimit, new_limit: newLimit, ai_tokens_used: tokensUsed },
-    });
-
     console.log(`[Admin] Admin updated quota limit for userId=${userId} to ${newLimit}`);
     return res.json({ success: true, userId, tokenLimit: newLimit });
   } catch (err) {
@@ -937,25 +890,16 @@ app.post('/api/admin/reset-ai-tokens', adminLimiter, async (req, res) => {
   }
 
   try {
-    const [statsRes, userRes] = await Promise.all([
-      fetch(`${SUPABASE_URL}/rest/v1/user_stats?id=eq.${userId}&select=id,ai_tokens_used,token_limit`, {
-        headers: { 'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`, 'apikey': SUPABASE_SERVICE_KEY },
-      }),
-      fetch(`${SUPABASE_URL}/rest/v1/user_analytics?id=eq.${userId}&select=email`, {
-        headers: { 'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`, 'apikey': SUPABASE_SERVICE_KEY },
-      }),
-    ]);
+    const statsRes = await fetch(
+      `${SUPABASE_URL}/rest/v1/user_stats?id=eq.${userId}&select=id`,
+      { headers: { 'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`, 'apikey': SUPABASE_SERVICE_KEY } }
+    );
 
     if (!statsRes.ok) return res.status(502).json({ error: 'Database error' });
     const statsRows = await statsRes.json();
     if (!Array.isArray(statsRows) || statsRows.length === 0) {
       return res.status(404).json({ error: 'User stats record not found' });
     }
-
-    const uaRows = userRes.ok ? await userRes.json().catch(() => []) : [];
-    const targetEmail = uaRows[0]?.email || null;
-    const prevUsed = statsRows[0].ai_tokens_used ?? 0;
-    const tokenLimit = statsRows[0].token_limit ?? 15000;
 
     const patchRes = await fetch(`${SUPABASE_URL}/rest/v1/user_stats?id=eq.${userId}`, {
       method: 'PATCH',
@@ -968,14 +912,6 @@ app.post('/api/admin/reset-ai-tokens', adminLimiter, async (req, res) => {
       body: JSON.stringify({ ai_tokens_used: 0 }),
     });
     if (!patchRes.ok) return res.status(502).json({ error: 'Database error' });
-
-    await logAdminAction({
-      adminEmail: admin.user.email.toLowerCase(),
-      action: 'reset_ai_tokens',
-      targetUserId: userId,
-      targetEmail,
-      details: { previous_tokens_used: prevUsed, token_limit: tokenLimit },
-    });
 
     return res.json({ success: true, userId, aiTokensUsed: 0 });
   } catch (err) {
@@ -1116,65 +1052,9 @@ app.post('/api/admin/reset-user-analytics', adminLimiter, async (req, res) => {
 
     invalidateLeaderboardCache();
 
-    await logAdminAction({
-      adminEmail: admin.user.email.toLowerCase(),
-      action: 'reset_user_analytics',
-      targetUserId: userId,
-      targetEmail,
-      details: {
-        language: lang,
-        previous_total_runs: row.total_runs ?? 0,
-        previous_error_counts: row.error_counts ?? 0,
-        previous_streak: row.current_streak ?? 0,
-      },
-    });
-
     return res.json({ success: true, userId, language: lang });
   } catch (err) {
     console.error('[/api/admin/reset-user-analytics] Error:', err.message);
-    return res.status(500).json({ error: 'Internal server error' });
-  }
-});
-
-// ── Admin: fetch persistent audit logs ─────────────────────────────────────
-// GET /api/admin/audit-logs?limit=100
-app.get('/api/admin/audit-logs', adminLimiter, async (req, res) => {
-  const admin = await requireAdmin(req, res);
-  if (!admin) return;
-
-  if (!SUPABASE_SERVICE_KEY) {
-    return res.json({ logs: [], tableMissing: false });
-  }
-
-  const limit = Math.min(200, Math.max(10, Number(req.query.limit) || 100));
-  const userIdFilter = typeof req.query.userId === 'string' && UUID_RE.test(req.query.userId)
-    ? `&target_user_id=eq.${req.query.userId}`
-    : '';
-
-  try {
-    const r = await fetch(
-      `${SUPABASE_URL}/rest/v1/admin_audit_logs?select=*${userIdFilter}&order=created_at.desc&limit=${limit}`,
-      {
-        headers: {
-          'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
-          'apikey': SUPABASE_SERVICE_KEY,
-        },
-      }
-    );
-
-    if (!r.ok) {
-      const txt = await r.text().catch(() => '');
-      if (r.status === 404 || txt.includes('admin_audit_logs') || txt.includes('PGRST205') || txt.includes('42P01')) {
-        return res.json({ logs: [], tableMissing: true });
-      }
-      console.error('[/api/admin/audit-logs] Supabase error:', txt);
-      return res.status(502).json({ error: 'Database error' });
-    }
-
-    const logs = await r.json();
-    return res.json({ logs: Array.isArray(logs) ? logs : [], tableMissing: false });
-  } catch (err) {
-    console.error('[/api/admin/audit-logs] Error:', err.message);
     return res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -1217,10 +1097,6 @@ app.delete('/api/admin/users/:userId', adminLimiter, async (req, res) => {
       return res.status(403).json({ error: 'Admin accounts are protected and cannot be deleted' });
     }
 
-    const targetProvider = uaRows[0]?.provider || authUser?.app_metadata?.provider || null;
-    const prevRuns = statsRows[0]?.total_runs ?? 0;
-    const prevBugs = statsRows[0]?.error_counts ?? 0;
-
     // 1. Delete dependent app rows first
     const tableDeletes = await Promise.all([
       fetch(`${SUPABASE_URL}/rest/v1/user_daily_runs?user_id=eq.${userId}`, { method: 'DELETE', headers: svcHeaders }),
@@ -1248,20 +1124,6 @@ app.delete('/api/admin/users/:userId', adminLimiter, async (req, res) => {
     }
 
     invalidateLeaderboardCache();
-
-    // 3. Log persistent audit entry (target_user_id null since auth row is gone)
-    await logAdminAction({
-      adminEmail: admin.user.email.toLowerCase(),
-      action: 'delete_user_account',
-      targetUserId: null,
-      targetEmail,
-      details: {
-        deleted_user_id: userId,
-        provider: targetProvider,
-        previous_total_runs: prevRuns,
-        previous_error_counts: prevBugs,
-      },
-    });
 
     console.log(`[Admin] Deleted account userId=${userId} email=${targetEmail || 'unknown'} by=${admin.user.email}`);
     return res.json({ success: true, userId, targetEmail });

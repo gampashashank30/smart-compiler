@@ -35,38 +35,6 @@ function getUserLangStats(user) {
   return out;
 }
 
-function formatAuditSummary(log) {
-  const d = (log.details && typeof log.details === 'object') ? log.details : {};
-  if (log.action === 'set_token_limit') {
-    const prev = d.previous_limit != null ? Number(d.previous_limit).toLocaleString() : '—';
-    const next = d.new_limit != null ? Number(d.new_limit).toLocaleString() : '—';
-    return `Token limit ${prev} → ${next}`;
-  }
-  if (log.action === 'reset_ai_tokens') {
-    const prev = d.previous_tokens_used != null ? Number(d.previous_tokens_used).toLocaleString() : '0';
-    return `Reset AI tokens used (${prev} → 0)`;
-  }
-  if (log.action === 'reset_user_analytics') {
-    const langLabel = (d.language || 'all') === 'all' ? 'All languages' : String(d.language).toUpperCase();
-    return `Reset ${langLabel} analytics (prev ${Number(d.previous_total_runs || 0).toLocaleString()} runs)`;
-  }
-  if (log.action === 'delete_user_account') {
-    return `Deleted account & login (prev ${Number(d.previous_total_runs || 0).toLocaleString()} runs, ${Number(d.previous_error_counts || 0).toLocaleString()} bugs)`;
-  }
-  return log.action;
-}
-
-function formatRelativeTime(iso) {
-  if (!iso) return '—';
-  const dt = new Date(iso);
-  if (Number.isNaN(dt.getTime())) return String(iso).slice(0, 10);
-  const diffSec = Math.floor((Date.now() - dt.getTime()) / 1000);
-  if (diffSec < 60) return 'Just now';
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-  return dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
-
 function LanguageSplitSection({ users }) {
   const totals = {
     c: { runs: 0, clean: 0, bugs: 0, students: 0 },
@@ -209,7 +177,6 @@ function DrawerAvatar({ name, avatarUrl }) {
 function UserDetailDrawer({
   user,
   sessionToken,
-  auditLogs,
   onClose,
   onQuotaSaved,
   onTokensReset,
@@ -244,8 +211,6 @@ function UserDetailDrawer({
       .sort(([, a], [, b]) => b - a)
       .slice(0, 5)
     : [];
-
-  const userLogs = auditLogs.filter(l => l.target_user_id === user.id).slice(0, 6);
 
   async function getFreshToken() {
     const { data: sessionData } = await supabase.auth.getSession();
@@ -498,7 +463,7 @@ function UserDetailDrawer({
             {confirmReset && (
               <div className={styles.drawerConfirmBox}>
                 <span>
-                  Reset <strong>{resetLang === 'all' ? 'ALL' : resetLang.toUpperCase()}</strong> analytics and streak for <strong>{user.email || displayName}</strong>? This will be recorded in the Admin Audit Log.
+                  Reset <strong>{resetLang === 'all' ? 'ALL' : resetLang.toUpperCase()}</strong> analytics and streak for <strong>{user.email || displayName}</strong>?
                 </span>
                 <div className={styles.drawerActionRow}>
                   <button
@@ -516,20 +481,6 @@ function UserDetailDrawer({
               </div>
             )}
           </div>
-
-          {userLogs.length > 0 && (
-            <div className={styles.drawerSection}>
-              <h4 className={styles.drawerSectionTitle}>Recent Admin Actions</h4>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {userLogs.map(log => (
-                  <div key={log.id} style={{ fontSize: 12, color: '#475569', display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                    <span>{formatAuditSummary(log)}</span>
-                    <span style={{ color: '#94a3b8', whiteSpace: 'nowrap' }}>{formatRelativeTime(log.created_at)}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </aside>
     </>
@@ -798,8 +749,6 @@ export default function AdminDashboard({ onClose }) {
   const [errorBreakdown, setErrorBreakdown] = useState([]);
   const [selectedUserId, setSelectedUserId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [auditLogs, setAuditLogs] = useState([]);
-  const [auditTableMissing, setAuditTableMissing] = useState(false);
 
   function addToast(message, type = 'success') {
     const id = Date.now() + Math.random();
@@ -807,24 +756,9 @@ export default function AdminDashboard({ onClose }) {
     setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3500);
   }
 
-  const fetchAuditLogs = useCallback(async (tokenArg) => {
-    try {
-      const authToken = tokenArg || sessionToken;
-      if (!authToken) return;
-      const res = await fetch('/api/admin/audit-logs?limit=50', {
-        headers: { 'Authorization': `Bearer ${authToken}` },
-      });
-      if (!res.ok) return;
-      const body = await res.json();
-      setAuditLogs(Array.isArray(body.logs) ? body.logs : []);
-      setAuditTableMissing(Boolean(body.tableMissing));
-    } catch { /* ignore audit fetch failure */ }
-  }, [sessionToken]);
-
   function handleTokenUpdate(userId, newLimit) {
     setUsers(prev => prev.map(u => u.id === userId ? { ...u, token_limit: newLimit } : u));
     addToast(`Token limit updated to ${newLimit.toLocaleString()}`, 'success');
-    fetchAuditLogs();
   }
 
   function handleTokensReset(userId) {
@@ -833,7 +767,6 @@ export default function AdminDashboard({ onClose }) {
       return { ...u, ai_tokens_used: 0 };
     }));
     addToast('AI tokens used reset to 0', 'success');
-    fetchAuditLogs();
   }
 
   const fetchDashboardData = useCallback(async ({ background = false } = {}) => {
@@ -842,24 +775,14 @@ export default function AdminDashboard({ onClose }) {
       const token = sessionData?.session?.access_token;
       if (!token) throw new Error('Not logged in — please refresh and sign in again.');
       setSessionToken(token);
-      const [res, auditRes] = await Promise.all([
-        fetch('/api/admin/analytics', {
-          headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-        }),
-        fetch('/api/admin/audit-logs?limit=50', {
-          headers: { 'Authorization': `Bearer ${token}` },
-        }).catch(() => null),
-      ]);
+      const res = await fetch('/api/admin/analytics', {
+        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+      });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.detail ? `${body.error} (${body.detail})` : (body.error || `Server returned ${res.status}`));
       }
       const { rows } = await res.json();
-      if (auditRes?.ok) {
-        const auditJson = await auditRes.json().catch(() => ({}));
-        setAuditLogs(Array.isArray(auditJson.logs) ? auditJson.logs : []);
-        setAuditTableMissing(Boolean(auditJson.tableMissing));
-      }
       setFetchError(null);
       setSummary({
         totalUsers: rows.length,
@@ -1253,54 +1176,6 @@ export default function AdminDashboard({ onClose }) {
                   </div>
                 )}
               </section>
-
-              <section className={styles.section}>
-                <div className={styles.sectionHeader}>
-                  <div>
-                    <h3 className={styles.sectionTitle}>Admin Audit Log</h3>
-                    <span className={styles.sectionSub}>Persistent record of quota updates, token resets, and analytics resets</span>
-                  </div>
-                </div>
-                {auditTableMissing ? (
-                  <div className={styles.auditNotice}>
-                    Run <code>database_fixes_migration.sql</code> in Supabase SQL Editor to enable persistent audit logs (<code>public.admin_audit_logs</code>).
-                  </div>
-                ) : auditLogs.length === 0 ? (
-                  <div className={styles.noData}>No admin actions recorded yet</div>
-                ) : (
-                  <div className={styles.auditList}>
-                    {auditLogs.map(log => {
-                      const isDanger = log.action === 'reset_user_analytics' || log.action === 'delete_user_account';
-                      const isWarn = log.action === 'reset_ai_tokens';
-                      const badgeBg = isDanger ? '#fef2f2' : isWarn ? '#fffbeb' : '#f0f9ff';
-                      const badgeColor = isDanger ? '#dc2626' : isWarn ? '#d97706' : '#0284c7';
-                      const actionLabel = log.action === 'set_token_limit'
-                        ? 'Quota Updated'
-                        : log.action === 'reset_ai_tokens'
-                          ? 'Tokens Reset'
-                          : log.action === 'delete_user_account'
-                            ? 'Account Deleted'
-                            : 'Analytics Reset';
-                      return (
-                        <div key={log.id} className={styles.auditRow}>
-                          <div className={styles.auditLeft}>
-                            <span className={styles.auditActionBadge} style={{ background: badgeBg, color: badgeColor }}>
-                              {actionLabel}
-                            </span>
-                            <span className={styles.auditTarget}>{log.target_email || log.target_user_id || 'Unknown user'}</span>
-                            <span className={styles.auditDetailText}>{formatAuditSummary(log)}</span>
-                          </div>
-                          <div className={styles.auditMeta} title={log.created_at ? new Date(log.created_at).toLocaleString() : undefined}>
-                            <span>by {log.admin_email}</span>
-                            <span>·</span>
-                            <span>{formatRelativeTime(log.created_at)}</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
             </>
           )}
         </div>
@@ -1309,7 +1184,6 @@ export default function AdminDashboard({ onClose }) {
             key={`${selectedUser.id}:${selectedUser.token_limit ?? 15000}`}
             user={selectedUser}
             sessionToken={sessionToken}
-            auditLogs={auditLogs}
             onClose={() => setSelectedUserId(null)}
             onQuotaSaved={handleTokenUpdate}
             onTokensReset={handleTokensReset}
