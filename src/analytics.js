@@ -41,6 +41,8 @@ function createDefaultLocalStats(email = '') {
     token_limit: 15000,
     current_streak: 0,
     last_activity_date: null,
+    last_clean_run_date: null,
+    streak_week_start: null,
     runs_by_lang:   { c: 0, python: 0, java: 0 },
     errors_by_lang: { c: 0, python: 0, java: 0 },
   };
@@ -54,7 +56,15 @@ let listeners = [];
 let timeBuffer = 0; // Accumulate time locally before saving
 let resetSeq = 0;   // Invalidates in-flight time syncs when analytics is reset
 
-// Returns date as 'YYYY-MM-DD' in the user's LOCAL timezone
+const IST_TIMEZONE = 'Asia/Kolkata';
+const istDateFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: IST_TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+// Returns date as 'YYYY-MM-DD' in the user's LOCAL timezone (used for local session views)
 export function toLocalDateStr(date = new Date()) {
   const d = typeof date === 'number' || typeof date === 'string' ? new Date(date) : date;
   const y = d.getFullYear();
@@ -64,16 +74,99 @@ export function toLocalDateStr(date = new Date()) {
 }
 
 /**
- * Return the active streak for display: if lastActivityDate is older than
- * yesterday (user missed at least one full day), the streak has expired → 0.
+ * Return 'YYYY-MM-DD' in Asia/Kolkata regardless of browser/OS timezone.
  */
-export function getEffectiveStreak(currentStreak, lastActivityDate) {
-  if (!currentStreak || currentStreak <= 0 || !lastActivityDate) return 0;
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayStr = toLocalDateStr(yesterday);
+export function toISTDateStr(date = new Date()) {
+  const d = typeof date === 'number' || typeof date === 'string' ? new Date(date) : date;
+  const parts = istDateFormatter.formatToParts(Number.isNaN(d.getTime()) ? new Date() : d);
+  const year = parts.find(p => p.type === 'year')?.value;
+  const month = parts.find(p => p.type === 'month')?.value;
+  const day = parts.find(p => p.type === 'day')?.value;
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Shift a YYYY-MM-DD date string by deltaDays calendar days.
+ */
+export function shiftISTDateStr(dateStr, deltaDays) {
+  const [y, m, d] = String(dateStr).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
+}
+
+/**
+ * Return Monday 'YYYY-MM-DD' starting the current Asia/Kolkata week (Mon 00:00 IST -> next Mon 00:00 IST).
+ */
+export function getISTWeekStartStr(date = new Date()) {
+  const istDate = toISTDateStr(date);
+  const [y, m, d] = istDate.split('-').map(Number);
+  const utcDay = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=Sun..6=Sat
+  const daysSinceMonday = (utcDay + 6) % 7;
+  return shiftISTDateStr(istDate, -daysSinceMonday);
+}
+
+/**
+ * Return the active weekly streak (0..7) in Asia/Kolkata:
+ * - Resets to 0 at Monday 00:00 IST for all users (no Sunday -> Monday carry-over).
+ * - Expires to 0 if the user missed yesterday (inside the current IST week).
+ */
+export function getEffectiveStreak(currentStreak, lastActivityDate, streakWeekStart = null, now = new Date()) {
+  const parsed = Number(currentStreak);
+  if (!Number.isFinite(parsed) || parsed <= 0 || !lastActivityDate) return 0;
+
+  const todayIST = toISTDateStr(now);
+  const weekStartIST = getISTWeekStartStr(now);
+  const yesterdayIST = shiftISTDateStr(todayIST, -1);
+
+  if (streakWeekStart && String(streakWeekStart).slice(0, 10) !== weekStartIST) {
+    return 0;
+  }
+
   const activityStr = String(lastActivityDate).slice(0, 10);
-  return activityStr >= yesterdayStr ? currentStreak : 0;
+  if (activityStr < weekStartIST || activityStr < yesterdayIST) {
+    return 0;
+  }
+
+  return Math.min(7, parsed);
+}
+
+/**
+ * Resolve effective weekly streak from a DB/user row using week-aware fields when available.
+ */
+export function getRowEffectiveStreak(row, now = new Date()) {
+  if (!row) return 0;
+  const activityDate = row.streak_week_start
+    ? row.last_clean_run_date
+    : (row.last_clean_run_date || row.last_activity_date);
+  return getEffectiveStreak(row.current_streak, activityDate, row.streak_week_start ?? null, now);
+}
+
+/**
+ * Compute weekly clean-run streak from local BugTracker session history using Asia/Kolkata week boundaries.
+ */
+export function computeWeeklyStreakFromSessions(sessions = [], now = new Date()) {
+  if (!Array.isArray(sessions) || sessions.length === 0) return 0;
+  const todayIST = toISTDateStr(now);
+  const weekStartIST = getISTWeekStartStr(now);
+  const yesterdayIST = shiftISTDateStr(todayIST, -1);
+
+  const cleanDays = new Set(
+    sessions
+      .filter(s => s && s.subtype === 'Successful Run' && s.timestamp != null)
+      .map(s => toISTDateStr(s.timestamp))
+      .filter(d => d >= weekStartIST && d <= todayIST)
+  );
+
+  let cursor = cleanDays.has(todayIST)
+    ? todayIST
+    : (yesterdayIST >= weekStartIST && cleanDays.has(yesterdayIST) ? yesterdayIST : null);
+  if (!cursor) return 0;
+
+  let streak = 0;
+  while (cursor >= weekStartIST && cleanDays.has(cursor)) {
+    streak += 1;
+    cursor = shiftISTDateStr(cursor, -1);
+  }
+  return Math.min(7, streak);
 }
 
 export const analyticsStore = {
@@ -215,6 +308,8 @@ export const analyticsStore = {
         token_limit: statsData.token_limit ?? 15000,
         current_streak: statsData.current_streak ?? 0,
         last_activity_date: data.last_activity_date ?? null,
+        last_clean_run_date: statsData.last_clean_run_date ?? null,
+        streak_week_start: statsData.streak_week_start ?? null,
         runs_by_lang: statsData.runs_by_lang ?? (totalRuns === 0
           ? { c: 0, python: 0, java: 0 }
           : {
@@ -247,26 +342,60 @@ export const analyticsStore = {
   },
 
   _localDateStr(date = new Date()) {
-    return toLocalDateStr(date);
+    return toISTDateStr(date);
   },
 
-  // Compute new streak value based on last_activity_date vs today.
-  // Returns { newStreak, newDate, changed } — changed=true if DB write is needed.
-  _computeStreak(currentStreak, lastActivityDate) {
-    const today = this._localDateStr();
-    if (lastActivityDate === today) {
-      // Already recorded today — no change
-      return { newStreak: currentStreak, newDate: today, changed: false };
+  // Compute new weekly streak value using Asia/Kolkata week boundaries (Mon 00:00 IST reset).
+  // Only clean runs start or extend a weekly streak; capped at 7 days.
+  _computeStreak(
+    currentStreak,
+    lastCleanOrActivityDate,
+    streakWeekStart = null,
+    isCleanRun = true,
+    now = new Date()
+  ) {
+    const today = toISTDateStr(now);
+    const weekStart = getISTWeekStartStr(now);
+    const yesterdayStr = shiftISTDateStr(today, -1);
+    const effective = getEffectiveStreak(currentStreak, lastCleanOrActivityDate, streakWeekStart, now);
+    const prevDateStr = lastCleanOrActivityDate ? String(lastCleanOrActivityDate).slice(0, 10) : null;
+
+    if (!isCleanRun) {
+      return {
+        newStreak: effective,
+        newDate: effective > 0 ? prevDateStr : null,
+        newWeekStart: effective > 0 ? weekStart : (streakWeekStart ?? null),
+        changed: false,
+      };
     }
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-    const yesterdayStr = this._localDateStr(yesterday);
-    if (lastActivityDate === yesterdayStr) {
-      // Consecutive day — extend streak
-      return { newStreak: (currentStreak || 0) + 1, newDate: today, changed: true };
+
+    if (effective > 0 && prevDateStr === today) {
+      // Already counted a clean run today in the current IST week
+      return {
+        newStreak: Math.min(7, effective),
+        newDate: today,
+        newWeekStart: weekStart,
+        changed: false,
+      };
     }
-    // Gap in activity (or first run ever) — reset streak to 1
-    return { newStreak: 1, newDate: today, changed: true };
+
+    if (
+      effective > 0
+      && prevDateStr === yesterdayStr
+      && yesterdayStr >= weekStart
+      && (!streakWeekStart || String(streakWeekStart).slice(0, 10) === weekStart)
+    ) {
+      // Consecutive day within the SAME Asia/Kolkata week — extend streak (max 7)
+      return {
+        newStreak: Math.min(7, effective + 1),
+        newDate: today,
+        newWeekStart: weekStart,
+        changed: true,
+      };
+    }
+
+    // First clean run of the week, or after a skipped day inside the week
+    return { newStreak: 1, newDate: today, newWeekStart: weekStart, changed: true };
   },
 
   setActiveLanguage(lang) {
@@ -295,7 +424,7 @@ export const analyticsStore = {
     );
     return {
       ...localStats,
-      current_streak: getEffectiveStreak(localStats.current_streak, localStats.last_activity_date),
+      current_streak: getRowEffectiveStreak(localStats),
       activeLanguage: lang,
       lang_runs: langRuns,
       lang_errors: langErrors,
@@ -344,8 +473,8 @@ export const analyticsStore = {
     // DO NOT write to Supabase here — server already wrote the correct value.
   },
 
-  // Record code run execution — also updates streak
-  async recordRun(language = null) {
+  // Record code run execution — updates weekly streak on clean runs
+  async recordRun(language = null, isCleanRun = false) {
     const lang = language || activeLang || 'c';
     localStats.runs_by_lang[lang] = (localStats.runs_by_lang[lang] || 0) + 1;
     saveLangNum('runs', lang, localStats.runs_by_lang[lang], currentUserId);
@@ -354,13 +483,22 @@ export const analyticsStore = {
       Object.values(localStats.runs_by_lang).reduce((sum, v) => sum + (v || 0), 0)
     );
 
+    const prevCleanOrActivity = localStats.streak_week_start
+      ? localStats.last_clean_run_date
+      : (localStats.last_clean_run_date || localStats.last_activity_date);
     // Update streak locally for instant UI feedback (server computes the authoritative value)
-    const { newStreak, newDate } = this._computeStreak(
+    const { newStreak, newDate, newWeekStart } = this._computeStreak(
       localStats.current_streak,
-      localStats.last_activity_date
+      prevCleanOrActivity,
+      localStats.streak_week_start,
+      isCleanRun
     );
     localStats.current_streak = newStreak;
-    localStats.last_activity_date = newDate;
+    localStats.last_activity_date = toISTDateStr();
+    if (isCleanRun) {
+      localStats.last_clean_run_date = newDate;
+      localStats.streak_week_start = newWeekStart;
+    }
 
     this.notify();
   },
@@ -450,6 +588,8 @@ export const analyticsStore = {
     localStats.time_spent = 0;
     localStats.current_streak = 0;
     localStats.last_activity_date = null;
+    localStats.last_clean_run_date = null;
+    localStats.streak_week_start = null;
     this.notify();
 
     if (!supabase || supabase.isDummy || !currentUserId) return;
@@ -479,6 +619,8 @@ export const analyticsStore = {
           localStats.time_spent = 0;
           localStats.current_streak = 0;
           localStats.last_activity_date = null;
+          localStats.last_clean_run_date = null;
+          localStats.streak_week_start = null;
           this.notify();
           return;
         }

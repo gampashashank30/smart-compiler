@@ -38,7 +38,7 @@ const { attachWebSocketServer } = require('./ws-executor');
 // ISSUE 7 FIX: Shared ticket store — no circular dependency
 const { WS_TICKETS } = require('./ws-tickets');
 const {
-  leaderboardCache,
+  getLeaderboardWithCache,
   invalidateLeaderboardCache,
   recordUserRun: recordSharedUserRun,
 } = require('./leaderboard-cache');
@@ -1368,47 +1368,46 @@ app.get('/api/leaderboard', apiLimiter, async (req, res) => {
       };
     });
 
-  const cacheKey = `${language}:${timeframe}`;
-  const cached = !forceRefresh ? leaderboardCache.get(cacheKey) : null;
-  if (cached && cached.expiresAt > Date.now()) {
-    return res.json({ data: sanitizeForCaller(cached.data), cached: true });
-  }
-
   if (!SUPABASE_URL) {
     return res.json({ data: [], cached: false });
   }
 
   try {
     const bearerKey = SUPABASE_SERVICE_KEY || (token && token !== 'dummy-access-token' ? token : SUPABASE_ANON_KEY);
-    const response = await fetch(
-      `${SUPABASE_URL}/rest/v1/rpc/get_leaderboard`,
-      {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${bearerKey}`,
-          'apikey': SUPABASE_SERVICE_KEY ? SUPABASE_SERVICE_KEY : SUPABASE_ANON_KEY,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ p_language: language, p_timeframe: timeframe }),
-      }
-    );
+    const { data, cached } = await getLeaderboardWithCache({
+      language,
+      timeframe,
+      forceRefresh,
+      fetchFresh: async () => {
+        const response = await fetch(
+          `${SUPABASE_URL}/rest/v1/rpc/get_leaderboard`,
+          {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${bearerKey}`,
+              'apikey': SUPABASE_SERVICE_KEY ? SUPABASE_SERVICE_KEY : SUPABASE_ANON_KEY,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ p_language: language, p_timeframe: timeframe }),
+          }
+        );
 
-    if (!response.ok) {
-      let errText = await response.text();
-      // Try to parse Supabase JSON error for a nicer detail message
-      let detail = errText;
-      try {
-        const parsed = JSON.parse(errText);
-        detail = parsed.message || parsed.hint || parsed.details || errText;
-      } catch (_) { /* leave as raw text */ }
-      console.error('[/api/leaderboard] Supabase error:', errText);
+        if (!response.ok) {
+          const errText = await response.text();
+          const rpcErr = new Error('SUPABASE_LEADERBOARD_ERROR');
+          rpcErr.errText = errText;
+          throw rpcErr;
+        }
+
+        return response.json();
+      },
+    });
+    return res.json({ data: sanitizeForCaller(data), cached });
+  } catch (err) {
+    if (err.message === 'SUPABASE_LEADERBOARD_ERROR') {
+      console.error('[/api/leaderboard] Supabase error:', err.errText);
       return res.status(502).json({ error: 'Failed to fetch leaderboard' });
     }
-
-    const data = await response.json();
-    leaderboardCache.set(cacheKey, { data, expiresAt: Date.now() + 60_000 });
-    return res.json({ data: sanitizeForCaller(data), cached: false });
-  } catch (err) {
     console.error('[/api/leaderboard] Unexpected error:', err.message);
     return res.status(500).json({ error: 'Internal server error' });
   }

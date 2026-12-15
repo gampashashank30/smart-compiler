@@ -591,7 +591,8 @@ export default function App() {
     setRunStatus('idle');
     // Record completed run only (matches History, Bug Tracker, and server recordWsRun — never click spam)
     if (!result?.error) {
-      analyticsStore.recordRun(result?.language || selectedLanguage);
+      const isCleanRun = Boolean(result?.success && !result?.compileError);
+      analyticsStore.recordRun(result?.language || selectedLanguage, isCleanRun);
     }
   }, [selectedLanguage]);
 

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '../supabaseClient.js';
-import { getEffectiveStreak } from '../analytics.js';
+import { getRowEffectiveStreak } from '../analytics.js';
 import styles from './AdminDashboard.module.css';
 
 const LANG_META = [
@@ -233,7 +233,7 @@ function UserDetailDrawer({
   const totalRuns = user.total_runs ?? 0;
   const cleanRuns = user.clean_runs ?? 0;
   const cleanPct = totalRuns > 0 ? Math.min(100, Math.round((cleanRuns / totalRuns) * 100)) : 0;
-  const streakDays = getEffectiveStreak(user.current_streak, user.last_activity_date);
+  const streakDays = getRowEffectiveStreak(user);
   const lastActivity = user.last_activity_date
     ? String(user.last_activity_date).slice(0, 10)
     : 'No activity yet';
@@ -538,7 +538,7 @@ function UserDetailDrawer({
 
 function DeleteUserModal({ user, sessionToken, onClose, onDeleted, onToast }) {
   const [confirmText, setConfirmText] = useState('');
-  const [deleting, setDeleting]       = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const displayName = (user.display_name && user.display_name.trim())
     || (user.email ? user.email.split('@')[0] : user.id);
@@ -796,9 +796,9 @@ export default function AdminDashboard({ onClose }) {
   const [quotaFilterOnly, setQuotaFilterOnly] = useState(false);
   const [summary, setSummary] = useState({ totalUsers: 0, totalRuns: 0, totalTokens: 0, totalErrors: 0 });
   const [errorBreakdown, setErrorBreakdown] = useState([]);
-  const [selectedUserId, setSelectedUserId]   = useState(null);
-  const [deleteTarget, setDeleteTarget]       = useState(null);
-  const [auditLogs, setAuditLogs]             = useState([]);
+  const [selectedUserId, setSelectedUserId] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [auditLogs, setAuditLogs] = useState([]);
   const [auditTableMissing, setAuditTableMissing] = useState(false);
 
   function addToast(message, type = 'success') {
@@ -1214,7 +1214,7 @@ export default function AdminDashboard({ onClose }) {
                                 className={styles.streakBadge}
                                 title={u.last_activity_date ? `Last active: ${String(u.last_activity_date).slice(0, 10)}` : 'No activity yet'}
                               >
-                                🔥 {getEffectiveStreak(u.current_streak, u.last_activity_date)}
+                                🔥 {getRowEffectiveStreak(u)}
                               </span>
                             </td>
                             <td className={styles.td} onClick={e => e.stopPropagation()}>

@@ -5,9 +5,54 @@
  * Keeps leaderboardCache consistent across index.js (REST runs & resets) and
  * ws-executor.js (interactive WebSocket runs) without circular imports.
  */
-const { resolveActivityDate } = require('./date-utils');
+const { resolveActivityDate, getISTDateStr, getISTWeekStartStr } = require('./date-utils');
 
 const leaderboardCache = new Map(); // key → { data, expiresAt }
+const LEADERBOARD_CACHE_TTL_MS = 60_000;
+
+/**
+ * Build cache key scoped to Asia/Kolkata week start AND IST date so entries
+ * never bleed past Monday 00:00 IST or across IST midnight day boundaries.
+ */
+function getLeaderboardCacheKey(language, timeframe, now = new Date()) {
+  const istWeekStart = getISTWeekStartStr(now);
+  const istDate = getISTDateStr(now);
+  return `${language}:${timeframe}:${istWeekStart}:${istDate}`;
+}
+
+/** Remove expired entries from leaderboardCache. */
+function pruneExpiredLeaderboardCache(nowMs = Date.now()) {
+  for (const [key, entry] of leaderboardCache.entries()) {
+    if (!entry || entry.expiresAt <= nowMs) {
+      leaderboardCache.delete(key);
+    }
+  }
+}
+
+/**
+ * Read/populate leaderboardCache keyed by IST week start and date.
+ */
+async function getLeaderboardWithCache({
+  language,
+  timeframe,
+  forceRefresh = false,
+  now = new Date(),
+  fetchFresh,
+}) {
+  const nowDate = now instanceof Date ? now : new Date(now);
+  const nowMs = nowDate.getTime();
+  const cacheKey = getLeaderboardCacheKey(language, timeframe, nowDate);
+  const cached = !forceRefresh ? leaderboardCache.get(cacheKey) : null;
+
+  if (cached && cached.expiresAt > nowMs) {
+    return { data: cached.data, cached: true, cacheKey };
+  }
+
+  const data = await fetchFresh();
+  pruneExpiredLeaderboardCache(nowMs);
+  leaderboardCache.set(cacheKey, { data, expiresAt: nowMs + LEADERBOARD_CACHE_TTL_MS });
+  return { data, cached: false, cacheKey };
+}
 
 /** Clears all cached leaderboard entries after a run or analytics reset. */
 function invalidateLeaderboardCache() {
@@ -61,6 +106,10 @@ function recordUserRun({
 
 module.exports = {
   leaderboardCache,
+  LEADERBOARD_CACHE_TTL_MS,
+  getLeaderboardCacheKey,
+  pruneExpiredLeaderboardCache,
+  getLeaderboardWithCache,
   invalidateLeaderboardCache,
   recordUserRun,
 };

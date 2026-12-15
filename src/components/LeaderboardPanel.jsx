@@ -403,13 +403,21 @@ export default function LeaderboardPanel({ onClose, currentUser }) {
             </div>
           </div>
           <div className={`${styles.xpCard} ${styles.xpCardStreak}`}>
-            <span className={styles.xpCardIcon}>{language === 'all' ? '🔥' : '🏷️'}</span>
+            <span className={styles.xpCardIcon}>
+              {timeframe === 'weekly' && language === 'all' ? '🔥' : (language === 'all' ? '♾️' : '🏷️')}
+            </span>
             <div className={styles.xpCardText}>
               <span className={styles.xpCardLabel}>
-                {language === 'all' ? 'Daily Streak Bonus' : `${LANG_LABELS[language]} Filter`}
+                {timeframe === 'weekly' && language === 'all'
+                  ? 'Daily Streak Bonus'
+                  : (language === 'all' ? 'All Time Scoring' : `${LANG_LABELS[language]} Filter`)}
               </span>
               <span className={styles.xpCardValue}>
-                {language === 'all' ? '+20 XP / day' : 'Run XP only (streak in All)'}
+                {timeframe === 'weekly' && language === 'all'
+                  ? '+20 XP / day (Mon–Sun)'
+                  : (language === 'all'
+                    ? 'Clean Run XP only (never resets)'
+                    : 'Run XP only (streak in This Week · All)')}
               </span>
             </div>
           </div>

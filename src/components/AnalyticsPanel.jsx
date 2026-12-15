@@ -1,29 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { bugTrackerStore, ERROR_TYPES, MAX_SESSIONS, getEventSeverity } from '../bugTracker.js';
-import { analyticsStore, toLocalDateStr } from '../analytics.js';
+import { analyticsStore, toLocalDateStr, computeWeeklyStreakFromSessions } from '../analytics.js';
 import { LANGUAGE_META } from '../constants.js';
 import styles from './AnalyticsPanel.module.css';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function computeStreak(sessions) {
-  if (!sessions.length) return 0;
-  const days = new Set(sessions.map(s => toLocalDateStr(s.timestamp)));
-  const today = new Date();
-  const todayStr = toLocalDateStr(today);
-  // Allow streak active through yesterday if user hasn't run code yet today
-  const startOffset = days.has(todayStr) ? 0 : 1;
-  let streak = 0;
-  for (let i = startOffset; i < 365; i++) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - i);
-    if (days.has(toLocalDateStr(d))) {
-      streak++;
-    } else {
-      break;
-    }
-  }
-  return streak;
+  return computeWeeklyStreakFromSessions(sessions);
 }
 
 
