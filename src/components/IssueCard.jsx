@@ -107,6 +107,12 @@ const CONFIG = {
     bannerIconBg: '#fef3c7',
     bannerIconColor: '#d97706',
   },
+  runtime: {
+    bannerBg: 'linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%)',
+    bannerBorder: '#fecdd3',
+    bannerIconBg: '#ffe4e6',
+    bannerIconColor: '#e11d48',
+  },
 };
 
 /* ─── Main IssueCard ───────────────────────────────────────── */

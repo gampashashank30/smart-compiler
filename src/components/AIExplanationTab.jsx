@@ -7,7 +7,7 @@ import {
   ANALYSIS_SYSTEM_PROMPT_JAVA,
   CORRECTION_SYSTEM_PROMPT
 } from '../constants.js';
-import { sanitizeAiCode } from '../aiCodeUtils.js';
+import { sanitizeAiCode, extractCorrection, stripCodeChatter, validateCorrectedCode } from '../aiCodeUtils.js';
 import {
   CHAT_CODING_ONLY_REFUSAL,
   buildBoundedChatMessages,
@@ -121,6 +121,7 @@ function trunc(str, len = 85) {
 const TYPE_CONFIG = {
   logical: { bg: '#fef3c7', color: '#92400e', label: 'Logical' },
   syntax:  { bg: '#fee2e2', color: '#991b1b', label: 'Syntax'  },
+  runtime: { bg: '#ffe4e6', color: '#9f1239', label: 'Runtime' },
 };
 
 function TypeBadge({ type }) {
@@ -497,14 +498,52 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
         .map(i => `L${i.line ?? '?'} (${i.type}): ${i.description}`)
         .join('\n');
       const langLabel = selectedLanguage === 'python' ? 'Python' : selectedLanguage === 'java' ? 'Java' : 'C';
-      const raw    = await callClaude(CORRECTION_SYSTEM_PROMPT(langLabel),
-        `${langLabel} Code:\n${code}\n\nIssues:\n${issuesSummary}`, { model: selectedModel });
-      if (requestId !== generateRequestIdRef.current) return;
-      const parsed = parseJSON(raw);
-      const rawCode = parsed.corrected_code ?? '';
-      const cleanCode = sanitizeAiCode(rawCode);
-      setCorrectedCode(cleanCode);
-      setLearningNotes(parsed.learning_notes ?? []);
+      const baseMessage =
+        `${langLabel} code to fix (${code.split('\n').length} lines — return ALL of them):\n<student_code>\n${code}\n</student_code>\n\nIssues:\n${issuesSummary}`;
+
+      // Up to 2 attempts: if the first fix is cut off, has stray text, or
+      // silently changes the program's values, ask once more with feedback.
+      let result = null;
+      let problems = [];
+      for (let attempt = 0; attempt < 2 && !result; attempt++) {
+        const userMessage = attempt === 0
+          ? baseMessage
+          : `${baseMessage}\n\nYour previous answer was rejected:\n- ${problems.join('\n- ')}\nReturn the COMPLETE corrected program in the required <<<CODE ... CODE>>> format, changing only what fixes the issues.`;
+        const raw = await callClaude(CORRECTION_SYSTEM_PROMPT(langLabel), userMessage, { model: selectedModel });
+        if (requestId !== generateRequestIdRef.current) return;
+
+        let candidate = extractCorrection(raw, selectedLanguage);
+        if (!candidate) {
+          // Legacy format fallback ({ corrected_code, learning_notes })
+          try {
+            const parsed = parseJSON(raw);
+            candidate = {
+              code: stripCodeChatter(sanitizeAiCode(parsed.corrected_code ?? ''), selectedLanguage),
+              notes: Array.isArray(parsed.learning_notes) ? parsed.learning_notes : [],
+              truncated: false,
+            };
+          } catch {
+            candidate = { code: '', notes: [], truncated: true };
+          }
+        }
+
+        const check = validateCorrectedCode(candidate.code, selectedLanguage, code, {
+          issueLines: issues.filter(i => i.type !== 'clean').map(i => Number(i.line)),
+        });
+        problems = [
+          ...(candidate.truncated ? ['The reply was cut off before the end of the program.'] : []),
+          ...check.problems,
+        ];
+        if (problems.length === 0) result = candidate;
+      }
+
+      if (!result) {
+        console.warn('Corrected code rejected:', problems);
+        setGenerateError(`The AI's fix didn't pass our safety checks (${problems[0]}) Please try again.`);
+        return;
+      }
+      setCorrectedCode(result.code);
+      setLearningNotes(result.notes);
     } catch (err) {
       if (requestId !== generateRequestIdRef.current) return;
       console.error('Generate error:', err);
