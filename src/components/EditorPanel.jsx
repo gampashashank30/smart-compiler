@@ -1,5 +1,6 @@
 import { useRef, useCallback, useMemo, useState, useEffect } from 'react';
 import { highlightCode } from '../highlight.js';
+import { findMatchingBrace, offsetToRowCol } from '../braceMatch.js';
 import DOMPurify from 'dompurify';
 import { getAcceptString } from '../fileUploader.js';
 import styles from './EditorPanel.module.css';
@@ -8,6 +9,13 @@ import styles from './EditorPanel.module.css';
 const OPEN_TO_CLOSE = { '(': ')', '{': '}', '[': ']', '"': '"', "'": "'" };
 const CLOSE_CHARS   = new Set([')', '}', ']', '"', "'"]);
 const OPEN_CHARS    = new Set(['(', '{', '[', '"', "'"]);
+
+// Reusable canvas 2D context for measuring monospace character width.
+let _measureCtx = null;
+function getMeasureContext() {
+  if (!_measureCtx) _measureCtx = document.createElement('canvas').getContext('2d');
+  return _measureCtx;
+}
 
 /**
  * Returns the indentation (leading spaces/tabs) of the line containing `pos`.
@@ -147,8 +155,106 @@ export default function EditorPanel({
 
   // Memoize the highlighted HTML so it only recomputes when code or language changes
   const highlighted = useMemo(() => highlightCode(code, selectedLanguage), [code, selectedLanguage]);
+  // Memoize the sanitized HTML too, so caret-driven re-renders (brace matching)
+  // don't re-run DOMPurify over the whole document on every cursor move.
+  const safeHtml = useMemo(() => DOMPurify.sanitize(highlighted + '\n'), [highlighted]);
 
-  // Sync scroll between gutter, highlight layer, and textarea
+  // ── Matching-brace overlay ───────────────────────────────────────────────
+  // Draws two small boxes behind the brace next to the caret and its partner.
+  // Positions are computed from the monospace character metrics; nothing here
+  // re-tokenizes or re-sanitizes the document, so it stays cheap per keystroke.
+  const braceLayerRef = useRef(null);
+  const metricsRef    = useRef(null);  // { charW, lineH, padT, padL, tabSize }
+  const braceMatchRef = useRef(null);  // last { a, b } from findMatchingBrace
+  const braceRafRef   = useRef(null);
+  const [braceBoxes, setBraceBoxes] = useState([]);
+
+  // Measure character width and layout metrics from the textarea's own styles.
+  const measureMetrics = useCallback(() => {
+    const ta = textareaRef.current;
+    if (!ta) return null;
+    const cs = getComputedStyle(ta);
+    const ctx = getMeasureContext();
+    ctx.font = cs.font || `${cs.fontSize} ${cs.fontFamily}`;
+    const charW = ctx.measureText('M'.repeat(50)).width / 50;
+    const m = {
+      charW,
+      lineH:   parseFloat(cs.lineHeight) || 22,
+      padT:    parseFloat(cs.paddingTop) || 16,
+      padL:    parseFloat(cs.paddingLeft) || 20,
+      tabSize: parseInt(cs.tabSize, 10) || 4,
+    };
+    metricsRef.current = m;
+    return m;
+  }, []);
+
+  // Turn the stored { a, b } match into pixel-positioned boxes, honouring the
+  // current scroll offset. Cheap — called on scroll and after a match changes.
+  const paintBraces = useCallback(() => {
+    const ta = textareaRef.current;
+    const match = braceMatchRef.current;
+    if (!ta || !match) { setBraceBoxes([]); return; }
+    const m = metricsRef.current || measureMetrics();
+    if (!m) return;
+
+    const makeBox = (offset, unmatched) => {
+      const { row, visualCol } = offsetToRowCol(ta.value, offset, m.tabSize);
+      return {
+        key: `${offset}-${unmatched ? 'x' : 'ok'}`,
+        left: m.padL + visualCol * m.charW - ta.scrollLeft,
+        top:  m.padT + row * m.lineH - ta.scrollTop,
+        width: m.charW,
+        height: m.lineH,
+        unmatched,
+      };
+    };
+
+    const boxes = [];
+    if (match.b === -1) {
+      boxes.push(makeBox(match.a, true));
+    } else {
+      boxes.push(makeBox(match.a, false), makeBox(match.b, false));
+    }
+    setBraceBoxes(boxes);
+  }, [measureMetrics]);
+
+  // Recompute which brace pair is under the caret, then repaint.
+  const recomputeBraces = useCallback(() => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    // No highlight while a range is selected — it would just be noise.
+    if (ta.selectionStart !== ta.selectionEnd) {
+      braceMatchRef.current = null;
+      setBraceBoxes([]);
+      return;
+    }
+    braceMatchRef.current = findMatchingBrace(ta.value, ta.selectionStart, selectedLanguage);
+    paintBraces();
+  }, [paintBraces, selectedLanguage]);
+
+  // Coalesce rapid caret/selection events into one update per frame.
+  const scheduleBraceUpdate = useCallback(() => {
+    if (braceRafRef.current) return;
+    braceRafRef.current = requestAnimationFrame(() => {
+      braceRafRef.current = null;
+      recomputeBraces();
+    });
+  }, [recomputeBraces]);
+
+  // Measure once fonts are ready, and recompute when the code or language changes
+  // (the matched brace may have moved, or the language rules differ).
+  useEffect(() => {
+    let cancelled = false;
+    const init = () => { if (!cancelled) { measureMetrics(); recomputeBraces(); } };
+    if (document.fonts?.ready) document.fonts.ready.then(init);
+    else init();
+    return () => { cancelled = true; };
+  }, [measureMetrics, recomputeBraces, code, selectedLanguage]);
+
+  // Clean up any pending animation frame on unmount.
+  useEffect(() => () => { if (braceRafRef.current) cancelAnimationFrame(braceRafRef.current); }, []);
+
+  // Sync scroll between gutter, highlight layer, brace overlay, and textarea
   const syncScroll = useCallback(() => {
     const ta = textareaRef.current;
     if (!ta) return;
@@ -159,7 +265,9 @@ export default function EditorPanel({
     if (gutterRef.current) {
       gutterRef.current.scrollTop = ta.scrollTop;
     }
-  }, []);
+    // Reposition brace boxes to follow the scroll (no re-match needed).
+    if (braceMatchRef.current) paintBraces();
+  }, [paintBraces]);
 
   // ── Smart keyboard handler ──────────────────────────────────────────────────
   const handleKeyDown = useCallback((e) => {
@@ -599,8 +707,19 @@ export default function EditorPanel({
             ref={preRef}
             className={styles.highlight}
             aria-hidden="true"
-            dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(highlighted + '\n') }}
+            dangerouslySetInnerHTML={{ __html: safeHtml }}
           />
+          {/* Matching-brace overlay: boxes sit above the highlight glyphs but
+               below the (transparent) textarea, so the brace stays readable. */}
+          <div className={styles.braceLayer} ref={braceLayerRef} aria-hidden="true">
+            {braceBoxes.map((b) => (
+              <span
+                key={b.key}
+                className={`${styles.braceBox} ${b.unmatched ? styles.braceBoxBad : ''}`}
+                style={{ left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px`, height: `${b.height}px` }}
+              />
+            ))}
+          </div>
           <textarea
             ref={textareaRef}
             id="code-editor"
@@ -622,6 +741,10 @@ export default function EditorPanel({
             }}
             onScroll={syncScroll}
             onKeyDown={handleKeyDown}
+            onSelect={scheduleBraceUpdate}
+            onClick={scheduleBraceUpdate}
+            onKeyUp={scheduleBraceUpdate}
+            onBlur={() => { braceMatchRef.current = null; setBraceBoxes([]); }}
             // IME composition tracking — see isComposingRef and handleKeyDown guard
             onCompositionStart={() => { isComposingRef.current = true;  }}
             onCompositionEnd={()   => { isComposingRef.current = false; }}

@@ -372,6 +372,31 @@
   touch-action: pan-y;
 }
 
+/* ─── Matching-brace overlay ─────────────────────────────── */
+/* Sits between the highlight layer and the textarea. Boxes use a translucent
+   fill + outline so the brace glyph underneath stays readable regardless of
+   stacking order. Metrics (padding/line-height) are driven from JS, so this
+   layer only needs to match position: absolute inset 0. */
+.braceLayer {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.braceBox {
+  position: absolute;
+  box-sizing: border-box;
+  background: rgba(121, 192, 255, 0.22);   /* sky blue, matches brace token */
+  border: 1px solid rgba(121, 192, 255, 0.85);
+  border-radius: 2px;
+}
+.braceBoxBad {
+  background: rgba(248, 81, 73, 0.22);      /* red for an unmatched brace */
+  border-color: rgba(248, 81, 73, 0.9);
+}
+
 /* Thin scrollbar styled to match the theme */
 .textarea::-webkit-scrollbar {
   width: 8px;
