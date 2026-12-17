@@ -340,7 +340,9 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
 
   const [applied, setApplied]           = useState(false);
   const [showAllNotes, setShowAllNotes] = useState(false);
-  const lastAppliedCodeRef              = useRef(null);
+  // The exact code the current results were produced for. When the editor's
+  // code differs from this, the results are shown but flagged as outdated.
+  const [analyzedCode, setAnalyzedCode] = useState(null);
   const analysisRequestIdRef            = useRef(0);
   const generateRequestIdRef            = useRef(0);
 
@@ -358,13 +360,8 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages, isChatting]);
 
-  // Reset stale analysis state whenever the code or selected language changes,
-  // preserving the "Applied" confirmation banner immediately after Apply to editor.
-  useEffect(() => {
-    if (lastAppliedCodeRef.current !== null && code === lastAppliedCodeRef.current) {
-      lastAppliedCodeRef.current = null;
-      return;
-    }
+  // Clear all Run Analysis results (also cancels any in-flight request).
+  const clearResults = useCallback(() => {
     analysisRequestIdRef.current += 1;
     generateRequestIdRef.current += 1;
     setIsAnalyzing(false);
@@ -376,7 +373,19 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
     setLearningNotes(null);
     setApplied(false);
     setShowAllNotes(false);
-  }, [code, selectedLanguage]);
+    setAnalyzedCode(null);
+  }, []);
+
+  // Editing the code no longer wipes the results — they stay and are flagged as
+  // outdated (see `isStale` below). Results clear only on a language switch (a
+  // C analysis is meaningless for Java) or when the user dismisses/re-runs them.
+  const prevLangRef = useRef(selectedLanguage);
+  useEffect(() => {
+    if (prevLangRef.current !== selectedLanguage) {
+      prevLangRef.current = selectedLanguage;
+      clearResults();
+    }
+  }, [selectedLanguage, clearResults]);
 
   /* ── Analyze ── */
   const handleAnalyze = useCallback(async () => {
@@ -458,6 +467,9 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
       }
 
       setIssues(parsed);
+      // Remember which code these results describe, so later edits can be
+      // flagged as making the analysis outdated.
+      setAnalyzedCode(code);
     } catch (err) {
       if (requestId !== analysisRequestIdRef.current) return;
       console.error('Analysis error:', err);
@@ -656,14 +668,18 @@ Keep the explanation concise, warm, and helpful.`;
   /* ── Apply fix ── */
   const handleApplyFix = useCallback(() => {
     if (correctedCode && !applied) {
-      lastAppliedCodeRef.current = correctedCode;
       onApplyFix(correctedCode);
       setApplied(true);
+      // The editor now matches the corrected code, so the results stay relevant
+      // (not "outdated") until the user edits further.
+      setAnalyzedCode(correctedCode);
     }
   }, [correctedCode, applied, onApplyFix]);
 
   const isClean      = issues?.length === 1 && issues[0]?.type === 'clean';
   const realIssues   = issues?.filter(i => i.type !== 'clean') ?? [];
+  // Results are "outdated" once the editor's code no longer matches what was analyzed.
+  const isStale      = issues !== null && analyzedCode !== null && code !== analyzedCode;
   const visibleNotes = showAllNotes ? learningNotes : learningNotes?.slice(0, 3);
   const hasMoreNotes = learningNotes && learningNotes.length > 3 && !showAllNotes;
   const noteColors   = ['#10b981', '#0ea5e9', '#6366f1'];
@@ -699,6 +715,36 @@ Keep the explanation concise, warm, and helpful.`;
         {/* ── Results ── */}
         {issues && (
           <div className={styles.results}>
+
+            {/* Toolbar: outdated notice (after edits) + dismiss button */}
+            <div className={styles.resultsBar}>
+              {isStale ? (
+                <span className={styles.staleNote}>
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
+                    <path d="M8 5v4M8 11h.01M8 1.5 1.5 13h13L8 1.5Z" stroke="currentColor"
+                      strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+                  </svg>
+                  Code changed — this analysis may be out of date.
+                  <button
+                    className={styles.rerunBtn}
+                    onClick={handleAnalyze}
+                    disabled={isAnalyzing}
+                  >
+                    {isAnalyzing ? 'Re-running…' : 'Re-run'}
+                  </button>
+                </span>
+              ) : <span />}
+              <button
+                className={styles.closeResultsBtn}
+                onClick={clearResults}
+                aria-label="Dismiss analysis"
+                title="Dismiss analysis"
+              >
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+                  <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
+                </svg>
+              </button>
+            </div>
 
             {isClean ? (
               <div className={styles.cleanCard}>
