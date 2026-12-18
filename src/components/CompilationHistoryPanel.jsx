@@ -15,16 +15,6 @@ function formatDate(ts) {
   });
 }
 
-function timeAgo(ts) {
-  const s = Math.floor((Date.now() - ts) / 1000);
-  if (s < 60)   return `${s}s ago`;
-  const m = Math.floor(s / 60);
-  if (m < 60)   return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24)   return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
-}
-
 // Strip ANSI / VT100 escape sequences (fixes garbage like Ø[?9001h in stored output)
 function stripAnsi(str) {
   if (!str) return str;
@@ -371,199 +361,231 @@ function MaximizeModal({ entry, onClose, onLoadInEditor, onDelete }) {
   );
 }
 
-// ── Kebab menu ────────────────────────────────────────────────────────────────
+// ── Run summaries ─────────────────────────────────────────────────────────────
 
-function KebabMenu({ entryId, code, onDelete, onMaximize }) {
-  const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+/** 'tle' | 'pass' | 'compile' | 'runtime' */
+function runKind(entry) {
+  if (entry.killed) return 'tle';
+  if (entry.status === 'success') return 'pass';
+  return entry.errorType === 'compile-error' ? 'compile' : 'runtime';
+}
 
-  const handleCopy = useCallback(() => {
-    navigator.clipboard.writeText(code).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-    setOpen(false);
-  }, [code]);
+const KIND_LABEL = { pass: 'Passed', compile: 'Compile error', runtime: 'Runtime error', tle: 'Timed out' };
 
-  const handleDelete = useCallback(() => {
-    onDelete(entryId);
-    setOpen(false);
-  }, [onDelete, entryId]);
+function outputText(entry) {
+  return stripAnsi(entry.stdout ?? entry.output ?? '') || '';
+}
 
-  useEffect(() => {
-    if (!open) return;
-    const h = () => setOpen(false);
-    window.addEventListener('click', h);
-    return () => window.removeEventListener('click', h);
-  }, [open]);
+/** One plain-language line describing what happened in this run. */
+function summarizeRun(entry) {
+  const kind = runKind(entry);
+  const lines = outputText(entry).split('\n').map(l => l.trim()).filter(Boolean);
+  if (kind === 'tle') return 'Program kept running and was stopped (possible infinite loop)';
+  // Last line is usually the result ("Factorial of 5 is 120"); the first is often an input prompt.
+  if (kind === 'pass') return lines[lines.length - 1] || 'Ran successfully with no output';
+  if (kind === 'compile') {
+    const err = lines.find(l => /\berror\b/i.test(l) && !/^\d+ errors?$/i.test(l))
+      || lines.find(l => /\w+Error\b/.test(l)) || lines[0];
+    if (!err) return 'Did not compile';
+    return err
+      .replace(/^.*?\.(?:java|c|cpp|h|py):\d+(?::\d+)?:\s*/i, '')
+      .replace(/^(?:fatal\s+)?error:\s*/i, '')
+      .replace(/^error:\s*/i, '') || err;
+  }
+  const exc = lines.find(l => /\b\w+(?:Exception|Error)\b/.test(l) && !/^\s*at\s/.test(l) && !/^File\s/.test(l));
+  if (exc) {
+    const m = exc.match(/([\w.]*?(\w+(?:Exception|Error)))(:\s*.*)?$/);
+    if (m) return `${m[2]}${m[3] || ''}`.trim();
+    return exc;
+  }
+  const sig = lines.find(l => /segmentation fault|floating point exception|aborted|core dumped/i.test(l));
+  if (sig) return sig;
+  return entry.exitCode != null ? `Exited with code ${entry.exitCode}` : 'Program failed';
+}
 
+/** Line number of the error in the student's code, when the output names one. */
+function errorLineOf(entry) {
+  const kind = runKind(entry);
+  if (kind === 'pass' || kind === 'tle') return null;
+  const text = outputText(entry);
+  const m = text.match(/\.(?:java|c|cpp|py):(\d+)(?::\d+)?:\s*(?:fatal\s+)?error/i)
+    || text.match(/\((?:\w+)\.java:(\d+)\)/)
+    || text.match(/File "[^"]*", line (\d+)/)
+    || text.match(/\.(?:java|c|cpp|py):(\d+)/i);
+  if (!m) return null;
+  const n = Number(m[1]);
+  const total = (entry.code || '').split('\n').length;
+  return n >= 1 && n <= total ? n : null;
+}
+
+function dayLabel(ts) {
+  const d = new Date(ts);
+  const today = new Date();
+  const startOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diffDays = Math.round((startOf(today) - startOf(d)) / 86400000);
+  if (diffDays === 0) return 'Today';
+  if (diffDays === 1) return 'Yesterday';
+  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+function clockLabel(ts) {
+  return new Date(ts).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+
+function durationLabel(ms) {
+  if (ms == null) return null;
+  return ms >= 1000 ? `${(ms / 1000).toFixed(ms >= 10000 ? 0 : 1)} s` : `${ms} ms`;
+}
+
+// ── Icons ────────────────────────────────────────────────────────────────────
+
+function KindIcon({ kind }) {
+  if (kind === 'pass') {
+    return (
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M3.5 8.5l3 3 6-6.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+      </svg>
+    );
+  }
+  if (kind === 'tle') {
+    return (
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.7"/>
+        <path d="M8 4.8V8l2.2 1.6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/>
+      </svg>
+    );
+  }
   return (
-    <div className={styles.menuWrapper}>
-      <button
-        className={styles.kebabBtn}
-        onClick={(e) => { e.stopPropagation(); setOpen(v => !v); }}
-        aria-label="More options"
-        title="More options"
-      >
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <circle cx="8" cy="3" r="1.2" fill="currentColor"/>
-          <circle cx="8" cy="8" r="1.2" fill="currentColor"/>
-          <circle cx="8" cy="13" r="1.2" fill="currentColor"/>
-        </svg>
-      </button>
-      {open && (
-        <div className={styles.menuDropdown} onClick={e => e.stopPropagation()}>
-          <button className={styles.menuItem} onClick={() => { onMaximize(); setOpen(false); }}>
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M1.5 8.5v5a1 1 0 001 1h5M14.5 7.5v-5a1 1 0 00-1-1h-5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
-              <path d="M10 6l4.5-4.5M14 5V1h-4M6 10l-4.5 4.5M2 11v4h4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
-            </svg>
-            View Details
-          </button>
-          <div className={styles.menuDivider} />
-          <button className={styles.menuItem} onClick={handleCopy}>
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <rect x="5" y="5" width="9" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.4"/>
-              <path d="M3 11H2a1 1 0 01-1-1V2a1 1 0 011-1h8a1 1 0 011 1v1" stroke="currentColor" strokeWidth="1.4"/>
-            </svg>
-            {copied ? 'Copied!' : 'Copy Code'}
-          </button>
-          <div className={styles.menuDivider} />
-          <button className={`${styles.menuItem} ${styles.menuItemDanger}`} onClick={handleDelete}>
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M2 4h12M5 4V2h6v2M6 7v5M10 7v5M3 4l1 9h8l1-9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
-            </svg>
-            Delete
-          </button>
-        </div>
-      )}
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
+    </svg>
+  );
+}
 
+function Chevron({ open }) {
+  return (
+    <svg className={`${styles.rowChevron} ${open ? styles.rowChevronOpen : ''}`} width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M6 4l4 4-4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+    </svg>
+  );
+}
+
+// ── Code preview (with error line highlighted) ───────────────────────────────
+
+function CodePreview({ entry, errorLine }) {
+  const lines = (entry.code || '').split('\n');
+  const scrollRef = useRef(null);
+  useEffect(() => {
+    if (!errorLine || !scrollRef.current) return;
+    const row = scrollRef.current.querySelector(`[data-line="${errorLine}"]`);
+    if (row) scrollRef.current.scrollTop = Math.max(0, row.offsetTop - 48);
+  }, [errorLine]);
+  return (
+    <div className={styles.previewCode}>
+      <div className={styles.previewCodeBar}>
+        <span className={styles.previewFile}>
+          {entry.filename || LANGUAGE_META[entry.language]?.defaultFile || 'main'}
+        </span>
+        <span className={styles.previewMeta}>
+          {lines.length} lines{errorLine ? ` · error on line ${errorLine}` : ''}
+        </span>
+      </div>
+      <div className={styles.previewCodeScroll} ref={scrollRef}>
+        <table className={styles.codeTable}>
+          <tbody>
+            {lines.map((line, i) => (
+              <tr key={i} data-line={i + 1} className={`${styles.codeLine} ${errorLine === i + 1 ? styles.codeLineError : ''}`}>
+                <td className={styles.codeLineNum}>{i + 1}</td>
+                <td
+                  className={styles.codeLineContent}
+                  dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(highlightCode(line, entry.language) || '\u00a0') }}
+                />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
 
-// ── Single History Card ───────────────────────────────────────────────────────
+// ── One run in the list ──────────────────────────────────────────────────────
 
-function HistoryCard({ entry, onLoadInEditor, onDelete }) {
+function HistoryRow({ entry, open, onToggle, onLoadInEditor, onDelete }) {
   const [maximized, setMaximized] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const kind = runKind(entry);
+  const summary = summarizeRun(entry);
+  const errorLine = errorLineOf(entry);
+  const duration = kind === 'tle' ? null : durationLabel(entry.timeMs);
+  const lineCount = (entry.code || '').split('\n').length;
+  const panelId = `history-run-${entry.id}`;
 
-  const borderClass = entry.killed
-    ? styles.cardTLE
-    : entry.status === 'success'
-    ? styles.cardSuccess
-    : styles.cardError;
+  const handleCopy = useCallback(() => {
+    navigator.clipboard.writeText(entry.code).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  }, [entry.code]);
 
   return (
-    <>
-      <div className={`${styles.card} ${borderClass}`}>
-        {/* ── Card header ──────────────────────────────────── */}
-        <div className={styles.cardHeader}>
-          <StatusBadge entry={entry} />
+    <li className={`${styles.row} ${styles['row_' + kind]} ${open ? styles.rowOpen : ''}`}>
+      <button
+        type="button"
+        className={styles.rowHead}
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls={panelId}
+      >
+        <span className={`${styles.kindIcon} ${styles['kind_' + kind]}`} role="img" aria-label={KIND_LABEL[kind]} title={KIND_LABEL[kind]}><KindIcon kind={kind} /></span>
+        <span className={styles.rowMain}>
+          <span className={styles.rowSummary} title={summary}>{summary}</span>
+          <span className={styles.rowMeta}>
+            {errorLine && <>line {errorLine}<span className={styles.metaDot} /></>}
+            {lineCount} lines
+            {duration && <><span className={styles.metaDot} />{duration}</>}
+          </span>
+        </span>
+        <span className={styles.rowTime} title={formatDate(entry.timestamp)}>{clockLabel(entry.timestamp)}</span>
+        <Chevron open={open} />
+      </button>
 
-          <div className={styles.cardHeaderRight}>
-            {/* Date */}
-            <span className={styles.cardDate}>
-              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                <rect x="1" y="2" width="10" height="9" rx="1.5" stroke="currentColor" strokeWidth="1.1"/>
-                <path d="M4 1v2M8 1v2M1 5h10" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round"/>
+      {open && (
+        <div className={styles.rowBody} id={panelId}>
+          <CodePreview entry={entry} errorLine={errorLine} />
+          <OutputSection entry={entry} maximized={false} />
+          <div className={styles.rowActions}>
+            <button type="button" className={styles.actPrimary} onClick={() => onLoadInEditor(entry.code)}>
+              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M3 3h6v2H5v10h10v-4h2v6H3V3z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/>
+                <path d="M11 3h6v6M17 3l-7 7" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/>
               </svg>
-              {formatDate(entry.timestamp)}
-            </span>
-
-            {/* Expand details button */}
-            <button
-              className={styles.expandBtn}
-              onClick={() => setMaximized(true)}
-              title="Expand Details"
-              aria-label="Expand Details"
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M1.5 8.5v5a1 1 0 001 1h5M14.5 7.5v-5a1 1 0 00-1-1h-5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
-                <path d="M10 6l4.5-4.5M14 5V1h-4M6 10l-4.5 4.5M2 11v4h4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
+              Load in Editor
             </button>
-
-            {/* Kebab */}
-            <KebabMenu
-              entryId={entry.id}
-              code={entry.code}
-              onDelete={onDelete}
-              onMaximize={() => setMaximized(true)}
-            />
+            <button type="button" className={styles.actGhost} onClick={handleCopy}>
+              {copied ? 'Copied' : 'Copy code'}
+            </button>
+            <button type="button" className={styles.actGhost} onClick={() => setMaximized(true)}>
+              Full view
+            </button>
+            <span className={styles.actSpacer} />
+            <button
+              type="button"
+              className={`${styles.actDanger} ${confirmDelete ? styles.actDangerConfirm : ''}`}
+              onClick={() => (confirmDelete ? onDelete(entry.id) : setConfirmDelete(true))}
+              onBlur={() => setConfirmDelete(false)}
+              aria-label={confirmDelete ? 'Confirm delete this run' : 'Delete this run'}
+            >
+              {confirmDelete ? 'Delete?' : (
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M2 4h12M5 4V2h6v2M6 7v5M10 7v5M3 4l1 9h8l1-9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
+                </svg>
+              )}
+            </button>
           </div>
         </div>
+      )}
 
-        {/* ── Code block — macOS editor style ─────────────── */}
-        <div className={styles.codeBlock}>
-          {/* Title bar */}
-          <div className={styles.codeEditorBar}>
-            <span className={`${styles.trafficDot} ${styles.trafficRed}`}/>
-            <span className={`${styles.trafficDot} ${styles.trafficYellow}`}/>
-            <span className={`${styles.trafficDot} ${styles.trafficGreen}`}/>
-            <span className={styles.codeEditorFilename}>
-              {entry.filename || (LANGUAGE_META[entry.language]?.defaultFile || (entry.language === 'java' ? 'Main.java' : entry.language === 'python' ? 'main.py' : 'main.c'))}
-            </span>
-          </div>
-          {/* Code with line numbers */}
-          <div className={styles.codeScrollArea}>
-            <table className={styles.codeTable}>
-              <tbody>
-                {entry.code.split('\n').map((line, i) => (
-                  <tr key={i} className={styles.codeLine}>
-                    <td className={styles.codeLineNum}>{i + 1}</td>
-                    <td
-                      className={styles.codeLineContent}
-                      dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(highlightCode(line, entry.language) || '\u00a0') }}
-                    />
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* ── Load in Editor button ────────────────────────── */}
-        <div className={styles.loadBtnRow}>
-          <button
-            className={styles.loadBtn}
-            onClick={() => onLoadInEditor(entry.code)}
-            title="Load this code into the editor"
-          >
-            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-              <path d="M3 3h6v2H5v10h10v-4h2v6H3V3z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"/>
-              <path d="M11 3h6v6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
-              <path d="M17 3L10 10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
-            </svg>
-            Load in Editor
-          </button>
-        </div>
-
-
-        {/* ── Output section ───────────────────────────────── */}
-        <OutputSection entry={entry} maximized={false} />
-
-        {/* ── Footer ──────────────────────────────────────── */}
-        <div className={styles.cardFooter}>
-          <div className={styles.footerChips}>
-            {entry.timeMs != null && (
-              <span className={styles.chip}>⏱ {entry.timeMs} ms</span>
-            )}
-            {entry.exitCode != null && !entry.killed && (
-              <span className={`${styles.chip} ${entry.exitCode === 0 ? styles.chipGreen : styles.chipRed}`}>
-                exit {entry.exitCode}
-              </span>
-            )}
-            {entry.errorType === 'compile-error' && (
-              <span className={styles.chipOrange}>⚙ Compile Error</span>
-            )}
-            {entry.killed && (
-              <span className={styles.chipAmber}>⏱ Time Limit</span>
-            )}
-          </div>
-          <span className={styles.timeAgo}>{timeAgo(entry.timestamp)}</span>
-        </div>
-      </div>
-
-      {/* ── Maximize modal ──────────────────────────────── */}
       {maximized && (
         <MaximizeModal
           entry={entry}
@@ -572,7 +594,7 @@ function HistoryCard({ entry, onLoadInEditor, onDelete }) {
           onDelete={onDelete}
         />
       )}
-    </>
+    </li>
   );
 }
 
@@ -585,6 +607,8 @@ export default function CompilationHistoryPanel({ onClose, onLoadInEditor, selec
   const [filter, setFilter]         = useState('all');
   const [sort,   setSort]           = useState('newest');
   const [confirmClear, setConfirmClear] = useState(false);
+  // Every run is shown open (code visible); this tracks the ones the user collapsed.
+  const [closedIds, setClosedIds]   = useState(() => new Set());
   const confirmTimerRef = useRef(null);
 
   // Sync entries when selectedLanguage changes
@@ -630,6 +654,14 @@ export default function CompilationHistoryPanel({ onClose, onLoadInEditor, selec
     handleClose();
   }, [onLoadInEditor, handleClose]);
 
+  const toggleOpen = useCallback((id) => {
+    setClosedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }, []);
+
   const filtered = useMemo(() => {
     let res = entries;
     if (filter === 'success') res = res.filter(e => e.status === 'success' && !e.killed);
@@ -645,101 +677,131 @@ export default function CompilationHistoryPanel({ onClose, onLoadInEditor, selec
     return res;
   }, [entries, filter, search, sort]);
 
+  // Group consecutive runs by day (works for both sort orders).
+  const groups = useMemo(() => {
+    const out = [];
+    for (const e of filtered) {
+      const label = dayLabel(e.timestamp);
+      const last = out[out.length - 1];
+      if (last && last.label === label) last.items.push(e);
+      else out.push({ label, items: [e] });
+    }
+    return out;
+  }, [filtered]);
+
   const successCount = entries.filter(e => e.status === 'success' && !e.killed).length;
   const errorCount   = entries.filter(e => e.status === 'error' || e.killed).length;
+  const passRate     = entries.length > 0 ? Math.round((successCount / entries.length) * 100) : 0;
+  const langLabel    = LANGUAGE_META[selectedLanguage]?.label || selectedLanguage.toUpperCase();
 
   return (
     <>
       <div className={styles.backdrop} onClick={handleClose} aria-hidden="true" />
 
       <aside
-        className={`${styles.panel} ${closing ? styles.panelClosing : ''}`}
+        className={`${styles.panel} ${styles.panelV2} ${closing ? styles.panelClosing : ''}`}
         role="dialog"
         aria-label="Compilation History"
         aria-modal="true"
       >
         {/* ── Header ─────────────────────────────────────── */}
-        <div className={styles.panelHeader}>
-          <div className={styles.panelTitle}>
-            <div className={styles.panelTitleIcon}>
-              <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-                <circle cx="10" cy="10" r="8.5" stroke="#10b981" strokeWidth="1.5"/>
-                <path d="M10 5.5v5l3 2" stroke="#10b981" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
-                <circle cx="10" cy="10" r="1.2" fill="#10b981"/>
-              </svg>
+        <div className={styles.v2Header}>
+          <div className={styles.v2TitleBlock}>
+            <div className={styles.v2TitleRow}>
+              <h2 className={styles.v2Title}>Run History</h2>
+              <span className={styles.v2LangChip}>{langLabel}</span>
             </div>
-            History
-            <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#10b981', marginLeft: 6 }}>
-              {LANGUAGE_META[selectedLanguage]?.label || selectedLanguage.toUpperCase()}
-            </span>
+            <span className={styles.v2Subtitle}>Every time you press Run, it is saved here on this device.</span>
           </div>
-          <div className={styles.headerActions}>
-            {entries.length > 0 && (
-              <button
-                className={`${styles.clearBtn} ${confirmClear ? styles.clearBtnConfirm : ''}`}
-                onClick={handleClearAll}
-                onBlur={() => { clearTimeout(confirmTimerRef.current); setConfirmClear(false); }}
-                id="history-clear-btn"
-              >
-                {confirmClear ? '⚠ Confirm?' : 'Clear All'}
-              </button>
-            )}
-            <button
-              className={styles.closeBtn}
-              onClick={handleClose}
-              aria-label="Close"
-              id="history-close-btn"
-            >×</button>
-          </div>
-        </div>
-
-        {/* ── Search + Filter + Sort ───────────────────────── */}
-        <div className={styles.searchBar}>
-          <div className={styles.searchInputWrapper}>
-            <svg className={styles.searchIcon} width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <circle cx="7" cy="7" r="5" stroke="currentColor" strokeWidth="1.5"/>
-              <path d="M11 11l3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
+          <button
+            className={styles.v2CloseBtn}
+            onClick={handleClose}
+            aria-label="Close"
+            id="history-close-btn"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
             </svg>
-            <input
-              className={styles.searchInput}
-              type="text"
-              placeholder="Search code or output..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              aria-label="Search compilations"
-            />
-            {search && (
-              <button className={styles.searchClear} onClick={() => setSearch('')} aria-label="Clear search">×</button>
-            )}
-          </div>
-
-          <div className={styles.filterRow}>
-            {[
-              { key: 'all',     label: `All (${entries.length})` },
-              { key: 'success', label: `✓ ${successCount}` },
-              { key: 'error',   label: `✕ ${errorCount}` },
-            ].map(f => (
-              <button
-                key={f.key}
-                className={`${styles.filterPill} ${filter === f.key ? styles.filterPillActive : ''} ${f.key === 'success' ? styles.filterPillSuccess : f.key === 'error' ? styles.filterPillError : ''}`}
-                onClick={() => setFilter(f.key)}
-              >
-                {f.label}
-              </button>
-            ))}
-            <div className={styles.filterSpacer}/>
-            {/* Sort dropdown */}
-            <select
-              className={styles.sortSelect}
-              value={sort}
-              onChange={e => setSort(e.target.value)}
-              aria-label="Sort order"
-            >
-              <option value="newest">↓ Newest</option>
-              <option value="oldest">↑ Oldest</option>
-            </select>
-          </div>
+          </button>
         </div>
+
+        {entries.length > 0 && (
+          <>
+            {/* ── Summary ────────────────────────────────────── */}
+            <div className={styles.v2Stats}>
+              <div className={styles.v2Stat}>
+                <span className={styles.v2StatVal}>{entries.length}</span>
+                <span className={styles.v2StatLabel}>Runs</span>
+              </div>
+              <div className={styles.v2Stat}>
+                <span className={`${styles.v2StatVal} ${styles.v2StatPass}`}>{successCount}</span>
+                <span className={styles.v2StatLabel}>Passed</span>
+              </div>
+              <div className={styles.v2Stat}>
+                <span className={`${styles.v2StatVal} ${styles.v2StatFail}`}>{errorCount}</span>
+                <span className={styles.v2StatLabel}>Failed</span>
+              </div>
+              <div className={styles.v2RateBlock}>
+                <div className={styles.v2RateTop}>
+                  <span className={styles.v2StatLabel}>Pass rate</span>
+                  <span className={styles.v2RateVal}>{passRate}%</span>
+                </div>
+                <div className={styles.v2RateTrack} role="img" aria-label={`${passRate}% of runs passed`}>
+                  <div className={styles.v2RateFill} style={{ width: `${passRate}%` }} />
+                </div>
+              </div>
+            </div>
+
+            {/* ── Search + Filter + Sort ─────────────────────── */}
+            <div className={styles.v2Toolbar}>
+              <div className={styles.searchInputWrapper}>
+                <svg className={styles.searchIcon} width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <circle cx="7" cy="7" r="5" stroke="currentColor" strokeWidth="1.5"/>
+                  <path d="M11 11l3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
+                </svg>
+                <input
+                  className={styles.searchInput}
+                  type="text"
+                  placeholder="Search code or output..."
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  aria-label="Search compilations"
+                />
+                {search && (
+                  <button className={styles.searchClear} onClick={() => setSearch('')} aria-label="Clear search">×</button>
+                )}
+              </div>
+              <div className={styles.v2FilterRow}>
+                <div className={styles.v2Segmented} role="group" aria-label="Filter runs">
+                  {[
+                    { key: 'all',     label: 'All',    count: entries.length },
+                    { key: 'success', label: 'Passed', count: successCount },
+                    { key: 'error',   label: 'Failed', count: errorCount },
+                  ].map(f => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      className={`${styles.v2Seg} ${filter === f.key ? styles.v2SegActive : ''}`}
+                      aria-pressed={filter === f.key}
+                      onClick={() => setFilter(f.key)}
+                    >
+                      {f.label}<span className={styles.v2SegCount}>{f.count}</span>
+                    </button>
+                  ))}
+                </div>
+                <select
+                  className={styles.sortSelect}
+                  value={sort}
+                  onChange={e => setSort(e.target.value)}
+                  aria-label="Sort order"
+                >
+                  <option value="newest">Newest first</option>
+                  <option value="oldest">Oldest first</option>
+                </select>
+              </div>
+            </div>
+          </>
+        )}
 
         {/* ── Body ───────────────────────────────────────── */}
         <div className={styles.panelBody}>
@@ -753,51 +815,55 @@ export default function CompilationHistoryPanel({ onClose, onLoadInEditor, selec
                   <circle cx="26" cy="26" r="2" fill="#10b981"/>
                 </svg>
               </div>
-              <p className={styles.emptyTitle}>
-                No {LANGUAGE_META[selectedLanguage]?.label || selectedLanguage} compilations yet
-              </p>
+              <p className={styles.emptyTitle}>No {langLabel} runs yet</p>
               <p className={styles.emptySub}>
-                Write your first {LANGUAGE_META[selectedLanguage]?.label || selectedLanguage} program and click ▶ Run.<br/>
+                Write a {langLabel} program and press Run.<br/>
                 Each run will appear here.
               </p>
             </div>
           ) : filtered.length === 0 ? (
             <div className={styles.emptyState}>
-              <p className={styles.emptyTitle}>No results</p>
+              <p className={styles.emptyTitle}>No matching runs</p>
               <p className={styles.emptySub}>Try a different search or filter.</p>
             </div>
           ) : (
-            <div className={styles.cardList}>
-              {filtered.map(entry => (
-                <HistoryCard
-                  key={entry.id}
-                  entry={entry}
-                  onLoadInEditor={handleLoadInEditor}
-                  onDelete={handleDelete}
-                />
-              ))}
-            </div>
+            groups.map(g => (
+              <section key={g.label + g.items[0].id} className={styles.v2Group} aria-label={g.label}>
+                <h3 className={styles.v2GroupTitle}>
+                  {g.label}<span className={styles.v2GroupCount}>{g.items.length} {g.items.length === 1 ? 'run' : 'runs'}</span>
+                </h3>
+                <ul className={styles.v2List}>
+                  {g.items.map(entry => (
+                    <HistoryRow
+                      key={entry.id}
+                      entry={entry}
+                      open={!closedIds.has(entry.id)}
+                      onToggle={() => toggleOpen(entry.id)}
+                      onLoadInEditor={handleLoadInEditor}
+                      onDelete={handleDelete}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))
           )}
         </div>
 
         {/* ── Footer ─────────────────────────────────────── */}
         {entries.length > 0 && (
-        <div className={styles.panelFooter}>
-            <span className={styles.footerDot} style={{ background: '#10b981' }} />
-            <span className={styles.footerText}>{successCount} passed</span>
-            <span className={styles.footerSep}>·</span>
-            <span className={styles.footerDot} style={{ background: '#ef4444' }} />
-            <span className={styles.footerText}>{errorCount} failed</span>
-            <span className={styles.footerSep}>·</span>
-            <span className={styles.footerText}>{entries.length} / {MAX_ENTRIES} stored</span>
-            {entries.length >= MAX_ENTRIES && (
-              <>
-                <span className={styles.footerSep}>·</span>
-                <span className={styles.footerText} title="Older runs will be archived to PostgreSQL once the database is integrated" style={{ color: '#f59e0b', fontSize: '0.7rem' }}>
-                  ⚠ Limit reached — older runs go to DB
-                </span>
-              </>
-            )}
+          <div className={styles.v2Footer}>
+            <span className={styles.v2FooterText}>
+              {entries.length} of {MAX_ENTRIES} saved
+              {entries.length >= MAX_ENTRIES && ' · oldest runs are replaced first'}
+            </span>
+            <button
+              className={`${styles.clearBtn} ${confirmClear ? styles.clearBtnConfirm : ''}`}
+              onClick={handleClearAll}
+              onBlur={() => { clearTimeout(confirmTimerRef.current); setConfirmClear(false); }}
+              id="history-clear-btn"
+            >
+              {confirmClear ? 'Click again to clear all' : 'Clear all'}
+            </button>
           </div>
         )}
       </aside>
