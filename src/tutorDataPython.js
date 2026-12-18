@@ -14,25 +14,25 @@ export const PYTHON_LEVELS = {
     "name": "Loops & Iterations",
     "color": "#0ea5e9",
     "tag": "beginner",
-    "description": "While loops, for-in loops with range(), and list comprehensions"
+    "description": "While loops, for-in loops with range(), digit programs, and list comprehensions"
   },
   "3": {
     "name": "Functions & Collections",
     "color": "#f59e0b",
     "tag": "intermediate",
-    "description": "Reusable functions, list slicing, tuples, dictionaries, and sets"
+    "description": "Reusable functions, modules, list programs, tuples, dictionaries, and sets"
   },
   "4": {
     "name": "Algorithms & Recursion",
     "color": "#6366f1",
     "tag": "intermediate",
-    "description": "String algorithms, search, sorting, and recursive problem solving"
+    "description": "String algorithms, search, sorting, stacks, queues, linked lists, and recursion"
   },
   "5": {
     "name": "OOP & Error Handling",
     "color": "#8b5cf6",
     "tag": "advanced",
-    "description": "Classes, __init__, methods, try-except blocks, and file processing"
+    "description": "Classes, abstract classes, exceptions, files (text, CSV, JSON), threads, and unit testing"
   }
 };
 
@@ -42,7 +42,8 @@ export const PYTHON_CATEGORIES = [
   "Functions & Collections",
   "Algorithms & Recursion",
   "Files & Regex",
-  "OOP & Error Handling"
+  "OOP & Error Handling",
+  "Testing & Concurrency"
 ];
 
 export const PYTHON_CURRICULUM = {
@@ -1435,9 +1436,122 @@ export const PYTHON_CURRICULUM = {
     },
     "referenceSolution": "# Palindrome & Armstrong Number Check\ndef is_palindrome_num(n):\n    temp, rev = n, 0\n    while temp > 0:\n        rev = rev * 10 + (temp % 10)\n        temp //= 10\n    return n >= 0 and n == rev\n\ndef is_armstrong(n):\n    power = len(str(n))\n    temp, total = n, 0\n    while temp > 0:\n        total += (temp % 10) ** power\n        temp //= 10\n    return total == n\n\nfor val in [121, 153, 1634, 123]:\n    print(f\"{val}: palindrome={is_palindrome_num(val)}, armstrong={is_armstrong(val)}\")\n"
   },
+  "py-digit-number-programs": {
+    "id": "py-digit-number-programs",
+    "order": 13,
+    "title": "Sum of Digits, Perfect, Strong & Harshad Numbers",
+    "category": "Loops & Iterations",
+    "level": "beginner",
+    "levelNum": 2,
+    "estimatedTime": "12 min",
+    "icon": "🔢",
+    "concept": {
+      "summary": "Solve the classic digit-based lab programs: count and sum digits, and check perfect, strong and Harshad (Niven) numbers.",
+      "whatIsIt": "Many number programs follow one pattern: take the last digit with n % 10, then drop it with n //= 10, repeating until n becomes 0. A perfect number equals the sum of its proper divisors (6 = 1 + 2 + 3). A strong number equals the sum of the factorials of its digits (145 = 1! + 4! + 5!). A Harshad number is divisible by the sum of its digits (18 / 9 = 2).",
+      "howItWorks": [
+        {
+          "step": 1,
+          "title": "Extract digits",
+          "description": "digit = n % 10 gives the last digit; n //= 10 removes it."
+        },
+        {
+          "step": 2,
+          "title": "Accumulate",
+          "description": "Add the digit (sum), its factorial (strong) or count it (digit count) in each pass."
+        },
+        {
+          "step": 3,
+          "title": "Compare",
+          "description": "After the loop, compare the result with the original number, which you saved in a copy first."
+        }
+      ],
+      "keyTerms": [
+        {
+          "term": "Perfect Number",
+          "definition": "Sum of divisors excluding itself equals the number: 6, 28, 496."
+        },
+        {
+          "term": "Strong Number",
+          "definition": "Sum of factorials of digits equals the number: 1, 2, 145, 40585."
+        },
+        {
+          "term": "Harshad Number",
+          "definition": "Divisible by the sum of its own digits, e.g. 18, 21, 1729."
+        },
+        {
+          "term": "% and //",
+          "definition": "n % 10 is the last digit; n // 10 removes the last digit."
+        }
+      ],
+      "realWorldExample": "Digit sums are used in check digits for ISBNs, credit-card validation (Luhn algorithm) and Aadhaar numbers.",
+      "timeComplexity": "O(d) for d digits; perfect-number check O(n)",
+      "spaceComplexity": "O(1)",
+      "whenToUse": "Any question that asks you to work on the individual digits of a number.",
+      "commonMistakes": [
+        "Using / instead of //, which turns n into a float and the loop never ends correctly",
+        "Changing n inside the loop and then comparing with the changed n instead of a saved copy",
+        "Including the number itself when summing divisors for a perfect number",
+        "Starting the divisor loop at 0, which causes ZeroDivisionError"
+      ],
+      "diagramType": "py-digit-number-programs"
+    },
+    "quiz": [
+      {
+        "id": 1,
+        "difficulty": "easy",
+        "question": "What is 1729 % 10?",
+        "options": [
+          "1",
+          "9",
+          "172",
+          "17"
+        ],
+        "correct": 1,
+        "explanation": "% 10 gives the last digit, 9."
+      },
+      {
+        "id": 2,
+        "difficulty": "medium",
+        "question": "Which of these is a strong number?",
+        "options": [
+          "123",
+          "145",
+          "153",
+          "28"
+        ],
+        "correct": 1,
+        "explanation": "1! + 4! + 5! = 1 + 24 + 120 = 145."
+      },
+      {
+        "id": 3,
+        "difficulty": "medium",
+        "question": "Why save n in a variable like temp before the digit loop?",
+        "options": [
+          "To make it faster",
+          "Because the loop reduces n to 0, and we still need the original to compare",
+          "Python requires it",
+          "To convert it to a string"
+        ],
+        "correct": 1,
+        "explanation": "The loop destroys n, so compare the result with the saved original."
+      }
+    ],
+    "logicHints": {
+      "approach": "Write one small function per check, each using the same % 10 and //= 10 loop.",
+      "keySteps": [
+        "Step 1: digit_sum(n): while n > 0: total += n % 10; n //= 10",
+        "Step 2: is_perfect(n): sum divisors from 1 to n // 2",
+        "Step 3: is_strong(n): add math.factorial(digit) for each digit and compare with n",
+        "Step 4: is_harshad(n): n % digit_sum(n) == 0",
+        "Step 5: Print the results for a range of numbers"
+      ],
+      "pseudocode": "WHILE n > 0:\n    d = n % 10\n    total += d   (or factorial(d))\n    n = n // 10\nRETURN total == original"
+    },
+    "referenceSolution": "# Digit-based number programs: count & sum of digits, perfect, strong and Harshad numbers\nimport math\n\ndef digit_count(n):\n    count = 0\n    while n > 0:\n        count += 1\n        n //= 10\n    return count\n\ndef digit_sum(n):\n    total = 0\n    while n > 0:\n        total += n % 10      # take the last digit\n        n //= 10             # drop the last digit\n    return total\n\ndef is_perfect(n):\n    # sum of proper divisors (excluding n itself) equals n, e.g. 6 = 1 + 2 + 3\n    return n > 1 and sum(d for d in range(1, n // 2 + 1) if n % d == 0) == n\n\ndef is_strong(n):\n    # sum of factorials of digits equals n, e.g. 145 = 1! + 4! + 5!\n    total, temp = 0, n\n    while temp > 0:\n        total += math.factorial(temp % 10)\n        temp //= 10\n    return total == n\n\ndef is_harshad(n):\n    # divisible by the sum of its digits, e.g. 18 / (1 + 8) = 2\n    return n % digit_sum(n) == 0\n\nn = 1729\nprint(f\"{n}: {digit_count(n)} digits, digit sum = {digit_sum(n)}\")\nprint(\"Perfect numbers below 1000:\", [x for x in range(1, 1000) if is_perfect(x)])\nprint(\"Strong numbers below 50000:\", [x for x in range(1, 50000) if is_strong(x)])\nprint(\"Is 18 a Harshad number?\", is_harshad(18))\nprint(\"Is 19 a Harshad number?\", is_harshad(19))\n"
+  },
   "py-prime-numbers": {
     "id": "py-prime-numbers",
-    "order": 13,
+    "order": 14,
     "title": "Prime Check & Primes in Range (for-else)",
     "category": "Loops & Iterations",
     "level": "beginner",
@@ -1525,7 +1639,7 @@ export const PYTHON_CURRICULUM = {
   },
   "py-gcd-lcm": {
     "id": "py-gcd-lcm",
-    "order": 14,
+    "order": 15,
     "title": "GCD & LCM (Euclidean Algorithm)",
     "category": "Loops & Iterations",
     "level": "beginner",
@@ -1735,11 +1849,11 @@ export const PYTHON_CURRICULUM = {
       "pseudocode": "FOR i FROM 1 TO rows:\n  PRINT '*' i times"
     },
     "referenceSolution": "# Right-angled triangle pattern in Python\nrows = 5\n\nfor i in range(1, rows + 1):\n    for j in range(1, i + 1):\n        print(\"*\", end=\" \")\n    print()  # Move to next row\n",
-    "order": 15
+    "order": 16
   },
   "py-number-pyramid-patterns": {
     "id": "py-number-pyramid-patterns",
-    "order": 16,
+    "order": 17,
     "title": "Number Pyramid & Floyd's Triangle",
     "category": "Loops & Iterations",
     "level": "beginner",
@@ -1948,7 +2062,7 @@ export const PYTHON_CURRICULUM = {
       "pseudocode": "result = [x * x FOR x IN 1..10 IF x IS EVEN]\nPRINT result"
     },
     "referenceSolution": "# List comprehension in Python\nnumbers = range(1, 11)\neven_squares = [x ** 2 for x in numbers if x % 2 == 0]\n\nprint(\"Original:\", list(numbers))\nprint(\"Even squares:\", even_squares)\n",
-    "order": 17
+    "order": 18
   },
   "py-functions-modules": {
     "id": "py-functions-modules",
@@ -2079,11 +2193,11 @@ export const PYTHON_CURRICULUM = {
       "pseudocode": "DEF factorial(n):\n  res = 1\n  FOR i IN 1..n: res *= i\n  RETURN res"
     },
     "referenceSolution": "# Factorial function in Python\ndef factorial(n):\n    \"\"\"Calculate factorial of n iteratively.\"\"\"\n    if n < 0:\n        return None\n    result = 1\n    for i in range(1, n + 1):\n        result *= i\n    return result\n\nfor num in [0, 3, 5]:\n    print(f\"{num}! = {factorial(num)}\")\n",
-    "order": 18
+    "order": 19
   },
   "py-args-kwargs-modules": {
     "id": "py-args-kwargs-modules",
-    "order": 19,
+    "order": 20,
     "title": "*args, **kwargs, math & datetime",
     "category": "Functions & Collections",
     "level": "intermediate",
@@ -2168,6 +2282,119 @@ export const PYTHON_CURRICULUM = {
       "pseudocode": "FUNC report(name, *marks, **info): PRINT avg(marks), info"
     },
     "referenceSolution": "# *args, **kwargs, math & datetime Modules\nimport math\nfrom datetime import datetime\n\ndef student_summary(name, *marks, **meta):\n    avg = sum(marks) / len(marks) if marks else 0\n    print(f\"Student: {name} | Avg: {avg:.2f} | Subjects: {len(marks)}\")\n    for k, v in meta.items():\n        print(f\"  {k}: {v}\")\n\nstudent_summary(\"Ananya\", 88, 92, 95, 90, Track=\"CS\", Module=\"Core\")\nprint(f\"math.sqrt(144)={math.sqrt(144)}, math.factorial(5)={math.factorial(5)}\")\nprint(\"Generated on:\", datetime.now().strftime(\"%a %b %d %Y\"))\n"
+  },
+  "py-modules-random-sys": {
+    "id": "py-modules-random-sys",
+    "order": 21,
+    "title": "Modules, import & __name__ (random, statistics, sys, time)",
+    "category": "Functions & Collections",
+    "level": "intermediate",
+    "levelNum": 3,
+    "estimatedTime": "12 min",
+    "icon": "📦",
+    "concept": {
+      "summary": "Organise code into modules, import them in different ways, use standard-library modules (random, statistics, sys, time), and understand if __name__ == \"__main__\".",
+      "whatIsIt": "A module is simply a .py file of functions and variables. import math loads the whole module; from random import randint loads chosen names; import statistics as st gives an alias. A package is a folder of modules. Every module has a __name__; it is \"__main__\" only when the file is run directly, so code under that check does not run when another file imports it.",
+      "howItWorks": [
+        {
+          "step": 1,
+          "title": "Import styles",
+          "description": "import math (use math.sqrt), from random import randint (use randint), import statistics as st (use st.mean)."
+        },
+        {
+          "step": 2,
+          "title": "Standard library",
+          "description": "random for random numbers, statistics for mean/median/mode, sys for interpreter info, time for timing."
+        },
+        {
+          "step": 3,
+          "title": "Main guard",
+          "description": "if __name__ == \"__main__\": main() runs the demo only when the file itself is executed."
+        }
+      ],
+      "keyTerms": [
+        {
+          "term": "Module",
+          "definition": "A single .py file that can be imported."
+        },
+        {
+          "term": "Package",
+          "definition": "A folder of modules (traditionally with an __init__.py file)."
+        },
+        {
+          "term": "Alias",
+          "definition": "A short name given with as, e.g. import numpy as np."
+        },
+        {
+          "term": "__name__",
+          "definition": "\"__main__\" when the file is run directly, otherwise the module's own name."
+        }
+      ],
+      "realWorldExample": "A college project keeps marks.py (calculations), report.py (printing) and main.py; main.py imports the others, and each file can still be tested on its own using the __main__ check.",
+      "timeComplexity": "Import cost is paid once per program run",
+      "spaceComplexity": "O(1)",
+      "whenToUse": "Whenever a program grows beyond one file, or you need ready-made tools from the standard library.",
+      "commonMistakes": [
+        "Naming your own file random.py or math.py, which hides the real module",
+        "Using from module import * and accidentally overwriting your own names",
+        "Forgetting the module prefix after import math (sqrt(4) instead of math.sqrt(4))",
+        "Putting test code at the top level so it runs every time the module is imported"
+      ],
+      "diagramType": "py-modules-random-sys"
+    },
+    "quiz": [
+      {
+        "id": 1,
+        "difficulty": "easy",
+        "question": "After from random import randint, how do you call it?",
+        "options": [
+          "random.randint(1, 6)",
+          "randint(1, 6)",
+          "random(1, 6)",
+          "import randint"
+        ],
+        "correct": 1,
+        "explanation": "from ... import brings the name itself into your file."
+      },
+      {
+        "id": 2,
+        "difficulty": "medium",
+        "question": "When is __name__ equal to \"__main__\"?",
+        "options": [
+          "Always",
+          "When the file is imported",
+          "When the file is run directly",
+          "Only inside functions"
+        ],
+        "correct": 2,
+        "explanation": "Python sets __name__ to \"__main__\" for the file that was executed."
+      },
+      {
+        "id": 3,
+        "difficulty": "medium",
+        "question": "What does random.seed(7) do?",
+        "options": [
+          "Makes numbers truly random",
+          "Makes the same sequence of random numbers every run",
+          "Limits numbers to 7",
+          "Deletes old numbers"
+        ],
+        "correct": 1,
+        "explanation": "A fixed seed makes the pseudo-random sequence repeat, which is useful for testing."
+      }
+    ],
+    "logicHints": {
+      "approach": "Import modules in three different styles, call one function from each, and wrap the demo in main().",
+      "keySteps": [
+        "Step 1: import math; from random import randint, seed; import statistics as st",
+        "Step 2: Define a reusable function such as area_of_circle(r)",
+        "Step 3: Inside main(), use math, random (with a seed), statistics, sys and time",
+        "Step 4: Print __name__",
+        "Step 5: Call main() only under if __name__ == \"__main__\":"
+      ],
+      "pseudocode": "import math\nfrom random import randint, seed\nimport statistics as st\ndef main(): ...\nIF __name__ == \"__main__\": main()"
+    },
+    "referenceSolution": "# Modules: import styles, aliases, random/sys/time and the __name__ == \"__main__\" check\nimport math                      # import the whole module\nfrom random import randint, seed # import selected names\nimport statistics as st          # import with an alias\nimport sys\nimport time\n\ndef area_of_circle(r):\n    \"\"\"A function other files could import from this module.\"\"\"\n    return round(math.pi * r * r, 2)\n\ndef main():\n    print(\"math.sqrt(144) =\", math.sqrt(144))\n    print(\"area_of_circle(7) =\", area_of_circle(7))\n\n    seed(7)                      # fixed seed -> same \"random\" numbers every run\n    rolls = [randint(1, 6) for _ in range(5)]\n    print(\"Dice rolls:\", rolls)\n\n    marks = [72, 85, 91, 66, 85]\n    print(\"mean =\", st.mean(marks), \"| median =\", st.median(marks), \"| mode =\", st.mode(marks))\n\n    print(\"Python version >= 3:\", sys.version_info.major >= 3)\n    print(\"Max recursion depth:\", sys.getrecursionlimit())\n\n    start = time.perf_counter()\n    total = sum(range(1_000_000))\n    elapsed = time.perf_counter() - start\n    print(\"Sum computed:\", total, \"| timed:\", elapsed >= 0)\n\n    print(\"This module's name:\", __name__)\n    print(\"math module comes from:\", math.__name__)\n\n# Runs only when this file is executed directly, not when it is imported\nif __name__ == \"__main__\":\n    main()\n"
   },
   "py-lists-dictionaries": {
     "id": "py-lists-dictionaries",
@@ -2299,11 +2526,124 @@ export const PYTHON_CURRICULUM = {
       "pseudocode": "scores = [85, 92, 78, 90]\ntotal = SUM(scores)\navg = total / LEN(scores)\nPRINT summary"
     },
     "referenceSolution": "# Lists and Dictionaries in Python\nscores = [85, 92, 78, 90]\n\ntotal = sum(scores)\ncount = len(scores)\naverage = total / count\n\nsummary = {\n    \"count\": count,\n    \"total\": total,\n    \"average\": average\n}\n\nprint(\"Scores:\", scores)\nprint(f\"Summary: {summary}\")\n",
-    "order": 20
+    "order": 22
+  },
+  "py-list-duplicates-second-largest": {
+    "id": "py-list-duplicates-second-largest",
+    "order": 23,
+    "title": "List Programs: Remove Duplicates, Second Largest & Rotation",
+    "category": "Functions & Collections",
+    "level": "intermediate",
+    "levelNum": 3,
+    "estimatedTime": "12 min",
+    "icon": "🧹",
+    "concept": {
+      "summary": "Practise the list programs asked in labs and exams: remove duplicates while keeping order, find the largest and second largest, rotate a list, and split even and odd values.",
+      "whatIsIt": "Lists are ordered and allow duplicates. Removing duplicates can be done with a loop (keeps order), set() (fast but loses order) or dict.fromkeys() (fast and keeps order). The second largest is found in one pass by tracking the two biggest distinct values. Slicing (nums[k:] + nums[:k]) rotates a list.",
+      "howItWorks": [
+        {
+          "step": 1,
+          "title": "Remove duplicates",
+          "description": "Loop through items and append each one to a new list only if it is not already there."
+        },
+        {
+          "step": 2,
+          "title": "Second largest",
+          "description": "Track first and second; when a bigger value arrives, the old first becomes second."
+        },
+        {
+          "step": 3,
+          "title": "Rotate and split",
+          "description": "Slicing builds the rotated list; list comprehensions separate even and odd numbers."
+        }
+      ],
+      "keyTerms": [
+        {
+          "term": "set()",
+          "definition": "An unordered collection with no duplicates."
+        },
+        {
+          "term": "dict.fromkeys()",
+          "definition": "Creates a dict from a list; keys are unique and keep insertion order."
+        },
+        {
+          "term": "Slicing",
+          "definition": "nums[a:b] returns a new list from index a up to (not including) b."
+        },
+        {
+          "term": "List Comprehension",
+          "definition": "[x for x in nums if condition] builds a filtered list in one line."
+        }
+      ],
+      "realWorldExample": "Cleaning an attendance list where a student scanned twice, then finding the second-highest score for the runner-up prize.",
+      "timeComplexity": "Loop de-duplication O(n^2); set/dict.fromkeys O(n); second largest O(n)",
+      "spaceComplexity": "O(n)",
+      "whenToUse": "Cleaning input data, ranking, and any list question in lab exams.",
+      "commonMistakes": [
+        "Using sorted(nums)[-2] for second largest, which fails when the largest value repeats",
+        "Removing items from a list while looping over the same list",
+        "Expecting set() to keep the original order",
+        "Rotating with an index larger than the length without using % len(nums)"
+      ],
+      "diagramType": "py-list-duplicates-second-largest"
+    },
+    "quiz": [
+      {
+        "id": 1,
+        "difficulty": "easy",
+        "question": "Which method removes duplicates AND keeps the original order?",
+        "options": [
+          "set(nums)",
+          "sorted(nums)",
+          "list(dict.fromkeys(nums))",
+          "nums.sort()"
+        ],
+        "correct": 2,
+        "explanation": "dict keys are unique and keep insertion order."
+      },
+      {
+        "id": 2,
+        "difficulty": "medium",
+        "question": "For [92, 92, 88], what should second largest return?",
+        "options": [
+          "92",
+          "88",
+          "None",
+          "180"
+        ],
+        "correct": 1,
+        "explanation": "The second largest distinct value is 88; sorted(nums)[-2] would wrongly give 92."
+      },
+      {
+        "id": 3,
+        "difficulty": "easy",
+        "question": "What is [1, 2, 3, 4][1:] + [1, 2, 3, 4][:1]?",
+        "options": [
+          "[2, 3, 4, 1]",
+          "[4, 1, 2, 3]",
+          "[1, 2, 3, 4]",
+          "[2, 3, 4]"
+        ],
+        "correct": 0,
+        "explanation": "Slicing moves the first element to the end: a left rotation by 1."
+      }
+    ],
+    "logicHints": {
+      "approach": "Write one function per task and test them all on the same marks list.",
+      "keySteps": [
+        "Step 1: remove_duplicates: loop and append if x not in seen",
+        "Step 2: Compare with set() and dict.fromkeys()",
+        "Step 3: second_largest: track first and second in one loop, skipping values equal to first",
+        "Step 4: rotate_left: k %= len; return nums[k:] + nums[:k]",
+        "Step 5: Split even and odd with list comprehensions"
+      ],
+      "pseudocode": "first = second = None\nFOR x IN nums:\n    IF first is None OR x > first: second = first; first = x\n    ELIF x != first AND (second is None OR x > second): second = x"
+    },
+    "referenceSolution": "# List programs: remove duplicates, largest/second largest, rotation and merging\ndef remove_duplicates(items):\n    seen = []\n    for x in items:\n        if x not in seen:        # keep the first occurrence, preserve order\n            seen.append(x)\n    return seen\n\ndef second_largest(nums):\n    first = second = None\n    for x in nums:\n        if first is None or x > first:\n            first, second = x, first\n        elif x != first and (second is None or x > second):\n            second = x\n    return second\n\ndef rotate_left(nums, k):\n    k %= len(nums)\n    return nums[k:] + nums[:k]   # slicing builds the rotated list\n\nmarks = [78, 92, 65, 92, 88, 65, 70]\nprint(\"Original:\", marks)\nprint(\"Without duplicates:\", remove_duplicates(marks))\nprint(\"Using set (order lost):\", sorted(set(marks)))\nprint(\"Using dict.fromkeys (order kept):\", list(dict.fromkeys(marks)))\nprint(\"Largest:\", max(marks), \"| Smallest:\", min(marks))\nprint(\"Second largest:\", second_largest(marks))\nprint(\"Rotate left by 2:\", rotate_left(marks, 2))\n\neven = [x for x in marks if x % 2 == 0]\nodd = [x for x in marks if x % 2 != 0]\nprint(\"Even:\", even, \"| Odd:\", odd)\nprint(\"Merged and sorted:\", sorted(even + odd, reverse=True))\nprint(\"Count of 92:\", marks.count(92), \"| Index of 88:\", marks.index(88))\n"
   },
   "py-matrix-operations": {
     "id": "py-matrix-operations",
-    "order": 21,
+    "order": 24,
     "title": "2D Lists: Matrix Addition, Transpose & Multiply",
     "category": "Functions & Collections",
     "level": "intermediate",
@@ -2519,11 +2859,11 @@ export const PYTHON_CURRICULUM = {
       "pseudocode": "unique = TO_SET(nums)\ncommon = unique INTERSECT other\nPRINT unique, common"
     },
     "referenceSolution": "# Tuples and Sets in Python\ncoordinates = (37.7749, -122.4194)\nprint(f\"Tuple coordinates: {coordinates}\")\n\nraw_data = [1, 2, 2, 3, 4, 4, 5]\nunique_items = set(raw_data)\nallowed_ids = {3, 4, 5, 6, 7}\n\ncommon = unique_items & allowed_ids\nunion = unique_items | allowed_ids\n\nprint(f\"De-duplicated: {unique_items}\")\nprint(f\"Intersection: {common}\")\nprint(f\"Union: {union}\")\n",
-    "order": 22
+    "order": 25
   },
   "py-set-operations": {
     "id": "py-set-operations",
-    "order": 23,
+    "order": 26,
     "title": "Set Algebra: Union, Intersection & Difference",
     "category": "Functions & Collections",
     "level": "intermediate",
@@ -2610,7 +2950,7 @@ export const PYTHON_CURRICULUM = {
   },
   "py-dict-frequency": {
     "id": "py-dict-frequency",
-    "order": 24,
+    "order": 27,
     "title": "Dictionary Word & Character Frequency",
     "category": "Functions & Collections",
     "level": "intermediate",
@@ -2698,7 +3038,7 @@ export const PYTHON_CURRICULUM = {
   },
   "py-lambda-map-filter": {
     "id": "py-lambda-map-filter",
-    "order": 25,
+    "order": 28,
     "title": "Lambda, map(), filter(), reduce() & zip()",
     "category": "Functions & Collections",
     "level": "intermediate",
@@ -2786,7 +3126,7 @@ export const PYTHON_CURRICULUM = {
   },
   "py-generators-decorators": {
     "id": "py-generators-decorators",
-    "order": 26,
+    "order": 29,
     "title": "Iterators, Generators (yield) & Decorators",
     "category": "Functions & Collections",
     "level": "intermediate",
@@ -3001,11 +3341,11 @@ export const PYTHON_CURRICULUM = {
       "pseudocode": "clean = LOWERCASE(text)\nIF clean == REVERSE(clean) THEN\n  PRINT 'Palindrome'\nELSE PRINT 'Not Palindrome'"
     },
     "referenceSolution": "# Palindrome Checker in Python\ndef is_palindrome(text):\n    clean = \"\".join(ch.lower() for ch in text if ch.isalnum())\n    return clean == clean[::-1]\n\ntest_words = [\"racecar\", \"A man a plan a canal Panama\", \"hello\"]\nfor word in test_words:\n    status = \"is a palindrome\" if is_palindrome(word) else \"is NOT a palindrome\"\n    print(f\"'{word}' -> {status}\")\n",
-    "order": 27
+    "order": 30
   },
   "py-string-vowel-anagram": {
     "id": "py-string-vowel-anagram",
-    "order": 28,
+    "order": 31,
     "title": "Vowels Count, Word Reversal & Anagram Checker",
     "category": "Algorithms & Recursion",
     "level": "intermediate",
@@ -3221,7 +3561,7 @@ export const PYTHON_CURRICULUM = {
       "pseudocode": "WHILE low <= high:\n  mid = (low + high) // 2\n  IF arr[mid] == target: RETURN mid\n  ELIF arr[mid] < target: low = mid + 1\n  ELSE: high = mid - 1\nRETURN -1"
     },
     "referenceSolution": "# Binary Search in Python\ndef binary_search(arr, target):\n    low = 0\n    high = len(arr) - 1\n\n    while low <= high:\n        mid = (low + high) // 2\n        if arr[mid] == target:\n            return mid\n        elif arr[mid] < target:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1\n\nsorted_nums = [2, 5, 8, 12, 16, 23, 38, 56, 72, 91]\ntarget = 23\n\nidx = binary_search(sorted_nums, target)\nprint(f\"List: {sorted_nums}\")\nprint(f\"Target {target} found at index: {idx}\")\n",
-    "order": 29
+    "order": 32
   },
   "py-sorting": {
     "id": "py-sorting",
@@ -3352,11 +3692,11 @@ export const PYTHON_CURRICULUM = {
       "pseudocode": "FOR i FROM 0 TO n-1:\n  FOR j FROM 0 TO n-i-2:\n    IF arr[j] > arr[j+1]: SWAP(arr[j], arr[j+1])"
     },
     "referenceSolution": "# Bubble Sort in Python\ndef bubble_sort(arr):\n    a = arr.copy()\n    n = len(a)\n    for i in range(n):\n        swapped = False\n        for j in range(0, n - i - 1):\n            if a[j] > a[j + 1]:\n                a[j], a[j + 1] = a[j + 1], a[j]\n                swapped = True\n        if not swapped:\n            break\n    return a\n\nraw = [64, 34, 25, 12, 22, 11, 90]\nsorted_arr = bubble_sort(raw)\nprint(\"Original:\", raw)\nprint(\"Sorted:  \", sorted_arr)\n",
-    "order": 30
+    "order": 33
   },
   "py-insertion-merge-sort": {
     "id": "py-insertion-merge-sort",
-    "order": 31,
+    "order": 34,
     "title": "Insertion Sort & Merge Sort",
     "category": "Algorithms & Recursion",
     "level": "intermediate",
@@ -3571,11 +3911,11 @@ export const PYTHON_CURRICULUM = {
       "pseudocode": "DEF fib(n):\n  IF n <= 0: RETURN 0\n  IF n == 1: RETURN 1\n  RETURN fib(n-1) + fib(n-2)"
     },
     "referenceSolution": "# Recursive Fibonacci in Python\ndef fibonacci(n):\n    if n <= 0:\n        return 0\n    elif n == 1:\n        return 1\n    return fibonacci(n - 1) + fibonacci(n - 2)\n\nterms = 8\nprint(f\"First {terms} Fibonacci numbers:\")\nfor i in range(terms):\n    print(fibonacci(i), end=\" \")\nprint()\n",
-    "order": 32
+    "order": 35
   },
   "py-recursion-gcd-hanoi": {
     "id": "py-recursion-gcd-hanoi",
-    "order": 33,
+    "order": 36,
     "title": "Recursive Factorial, GCD & Towers of Hanoi",
     "category": "Algorithms & Recursion",
     "level": "intermediate",
@@ -3660,9 +4000,122 @@ export const PYTHON_CURRICULUM = {
     },
     "referenceSolution": "# Recursive Factorial, GCD & Towers of Hanoi\ndef fact(n):\n    return 1 if n <= 1 else n * fact(n - 1)\n\ndef rec_gcd(a, b):\n    return a if b == 0 else rec_gcd(b, a % b)\n\ndef hanoi(n, src, aux, dst, moves):\n    if n == 1:\n        moves.append(f\"Disk 1: {src} -> {dst}\")\n        return\n    hanoi(n - 1, src, dst, aux, moves)\n    moves.append(f\"Disk {n}: {src} -> {dst}\")\n    hanoi(n - 1, aux, src, dst, moves)\n\nprint(\"5! =\", fact(5), \"| GCD(54, 24) =\", rec_gcd(54, 24))\nsteps = []\nhanoi(3, 'A', 'B', 'C', steps)\nprint(f\"Towers of Hanoi (3 disks -> {len(steps)} moves):\")\nfor s in steps:\n    print(\" \", s)\n"
   },
+  "py-stack-queue-linked-list": {
+    "id": "py-stack-queue-linked-list",
+    "order": 37,
+    "title": "Stack, Queue & Singly Linked List with Classes",
+    "category": "Algorithms & Recursion",
+    "level": "intermediate",
+    "levelNum": 4,
+    "estimatedTime": "18 min",
+    "icon": "🔗",
+    "concept": {
+      "summary": "Implement a stack (LIFO), a queue (FIFO) and a singly linked list as Python classes, including insert, delete and display.",
+      "whatIsIt": "A stack adds and removes at the top (list.append and list.pop). A queue adds at the rear and removes from the front; collections.deque.popleft() does this in O(1), while list.pop(0) is O(n). A singly linked list is a chain of Node objects, each holding data and a reference to the next node.",
+      "howItWorks": [
+        {
+          "step": 1,
+          "title": "Stack",
+          "description": "push uses append(); pop uses pop() on the last element; check for an empty stack first (underflow)."
+        },
+        {
+          "step": 2,
+          "title": "Queue",
+          "description": "enqueue uses append(); dequeue uses deque.popleft() to remove the first element."
+        },
+        {
+          "step": 3,
+          "title": "Linked list insert",
+          "description": "To insert after a node: new.next = cur.next first, then cur.next = new, so the rest of the list is not lost."
+        }
+      ],
+      "keyTerms": [
+        {
+          "term": "Node",
+          "definition": "An object with data and a next reference."
+        },
+        {
+          "term": "head",
+          "definition": "The first node of the linked list; None means the list is empty."
+        },
+        {
+          "term": "deque",
+          "definition": "A double-ended queue from collections with O(1) append and popleft."
+        },
+        {
+          "term": "Underflow",
+          "definition": "Trying to pop or dequeue from an empty structure."
+        }
+      ],
+      "realWorldExample": "Browser back button (stack), a ticket-booking waiting line (queue), and a music playlist where songs are inserted between others (linked list).",
+      "timeComplexity": "Stack/queue operations O(1); linked-list insert at end or search O(n)",
+      "spaceComplexity": "O(n)",
+      "whenToUse": "Stack for undo and bracket matching, queue for scheduling and BFS, linked list when you insert or delete in the middle often.",
+      "commonMistakes": [
+        "Using list.pop(0) for a queue, which is O(n) for large lists",
+        "Setting cur.next = new before new.next = cur.next, which loses the rest of the list",
+        "Forgetting the special case of deleting the head node",
+        "Popping from an empty list without checking (IndexError)"
+      ],
+      "diagramType": "py-stack-queue-linked-list"
+    },
+    "quiz": [
+      {
+        "id": 1,
+        "difficulty": "easy",
+        "question": "Which Python call removes the FIRST item of a deque in O(1)?",
+        "options": [
+          "pop()",
+          "popleft()",
+          "remove(0)",
+          "pop(-1)"
+        ],
+        "correct": 1,
+        "explanation": "deque.popleft() removes from the front in constant time."
+      },
+      {
+        "id": 2,
+        "difficulty": "medium",
+        "question": "To insert node n after node cur, which line must come first?",
+        "options": [
+          "cur.next = n",
+          "n.next = cur.next",
+          "cur = n",
+          "n.next = None"
+        ],
+        "correct": 1,
+        "explanation": "Link the new node to the rest first; otherwise the rest of the list is lost."
+      },
+      {
+        "id": 3,
+        "difficulty": "easy",
+        "question": "Push 10, 20, 30 on a stack and pop twice. What is left on top?",
+        "options": [
+          "10",
+          "20",
+          "30",
+          "Nothing"
+        ],
+        "correct": 0,
+        "explanation": "30 and 20 are popped (LIFO), leaving 10."
+      }
+    ],
+    "logicHints": {
+      "approach": "Write three small classes; test each with a few operations and print the results.",
+      "keySteps": [
+        "Step 1: Stack with self.items = []; push/pop/peek with an empty check",
+        "Step 2: Queue using collections.deque; enqueue/dequeue with popleft()",
+        "Step 3: Node(data) with self.next = None",
+        "Step 4: LinkedList.insert_end walks to the last node; insert_after sets new.next first",
+        "Step 5: delete handles the head separately; display joins values with ' -> '"
+      ],
+      "pseudocode": "insert_after(target, data):\n    cur = head\n    WHILE cur AND cur.data != target: cur = cur.next\n    node.next = cur.next\n    cur.next = node"
+    },
+    "referenceSolution": "# Stack, Queue and Singly Linked List implemented with classes\nfrom collections import deque\n\nclass Stack:\n    def __init__(self):\n        self.items = []\n    def push(self, x):\n        self.items.append(x)          # add at the top\n    def pop(self):\n        if not self.items:\n            return \"Stack Underflow\"\n        return self.items.pop()       # remove from the top (LIFO)\n    def peek(self):\n        return self.items[-1] if self.items else None\n\nclass Queue:\n    def __init__(self):\n        self.items = deque()\n    def enqueue(self, x):\n        self.items.append(x)          # add at the rear\n    def dequeue(self):\n        if not self.items:\n            return \"Queue Underflow\"\n        return self.items.popleft()   # remove from the front (FIFO)\n\nclass Node:\n    def __init__(self, data):\n        self.data = data\n        self.next = None\n\nclass LinkedList:\n    def __init__(self):\n        self.head = None\n    def insert_end(self, data):\n        node = Node(data)\n        if self.head is None:\n            self.head = node\n            return\n        cur = self.head\n        while cur.next:\n            cur = cur.next\n        cur.next = node\n    def insert_after(self, target, data):\n        cur = self.head\n        while cur and cur.data != target:\n            cur = cur.next\n        if cur:\n            node = Node(data)\n            node.next = cur.next      # link to the rest FIRST, or later nodes are lost\n            cur.next = node\n    def delete(self, data):\n        if self.head and self.head.data == data:\n            self.head = self.head.next\n            return\n        cur = self.head\n        while cur and cur.next and cur.next.data != data:\n            cur = cur.next\n        if cur and cur.next:\n            cur.next = cur.next.next\n    def display(self):\n        parts, cur = [], self.head\n        while cur:\n            parts.append(str(cur.data))\n            cur = cur.next\n        return \" -> \".join(parts) + \" -> None\"\n\ns = Stack()\nfor x in [10, 20, 30]:\n    s.push(x)\nprint(\"Stack top:\", s.peek(), \"| pop:\", s.pop(), s.pop(), s.pop(), \"|\", s.pop())\n\nq = Queue()\nfor x in [\"A\", \"B\", \"C\"]:\n    q.enqueue(x)\nprint(\"Queue dequeue:\", q.dequeue(), q.dequeue(), q.dequeue(), \"|\", q.dequeue())\n\nll = LinkedList()\nfor x in [1, 3, 4]:\n    ll.insert_end(x)\nll.insert_after(1, 2)\nprint(\"Linked list:\", ll.display())\nll.delete(3)\nprint(\"After deleting 3:\", ll.display())\n"
+  },
   "py-regex-validation": {
     "id": "py-regex-validation",
-    "order": 34,
+    "order": 38,
     "title": "Regular Expressions (re): Email & Phone Validation",
     "category": "Files & Regex",
     "level": "intermediate",
@@ -3877,11 +4330,11 @@ export const PYTHON_CURRICULUM = {
       "pseudocode": "TRY:\n  res = a / b\nEXCEPT ZeroDivisionError:\n  RETURN 'Error: Division by zero'\nRETURN res"
     },
     "referenceSolution": "# Exception Handling in Python\ndef safe_divide(a, b):\n    try:\n        result = a / b\n    except ZeroDivisionError:\n        return \"Error: Cannot divide by zero!\"\n    except TypeError:\n        return \"Error: Both inputs must be numbers!\"\n    else:\n        return f\"Result: {result}\"\n    finally:\n        # Clean up or logging milestone\n        pass\n\nprint(safe_divide(10, 2))\nprint(safe_divide(10, 0))\nprint(safe_divide(\"10\", 2))\n",
-    "order": 35
+    "order": 39
   },
   "py-custom-exceptions": {
     "id": "py-custom-exceptions",
-    "order": 36,
+    "order": 40,
     "title": "Raising & Custom Exception Classes",
     "category": "OOP & Error Handling",
     "level": "advanced",
@@ -3969,7 +4422,7 @@ export const PYTHON_CURRICULUM = {
   },
   "py-file-word-count": {
     "id": "py-file-word-count",
-    "order": 37,
+    "order": 41,
     "title": "File I/O: Write, Read & Word/Line/Char Count",
     "category": "Files & Regex",
     "level": "advanced",
@@ -4054,6 +4507,119 @@ export const PYTHON_CURRICULUM = {
       "pseudocode": "WITH open(file, \"r\") AS f: FOR line IN f: lines+=1; words+=len(split(line))"
     },
     "referenceSolution": "# File I/O: Write, Read & Word/Line/Char Count\nimport os, tempfile\n\ntmp_path = os.path.join(tempfile.gettempdir(), \"tutor_sample.txt\")\nsample_lines = [\n    \"Smart Compiler Python Lab\",\n    \"Context managers close files safely\",\n    \"Counting lines words and characters\"\n]\n\nwith open(tmp_path, \"w\", encoding=\"utf-8\") as f:\n    f.write(\"\\n\".join(sample_lines) + \"\\n\")\n\nlines = words = chars = 0\nwith open(tmp_path, \"r\", encoding=\"utf-8\") as f:\n    for line in f:\n        lines += 1\n        words += len(line.split())\n        chars += len(line)\n\nos.remove(tmp_path)\nprint(f\"Lines: {lines}, Words: {words}, Characters: {chars}\")\n"
+  },
+  "py-csv-json-files": {
+    "id": "py-csv-json-files",
+    "order": 42,
+    "title": "CSV & JSON File Handling",
+    "category": "Files & Regex",
+    "level": "advanced",
+    "levelNum": 5,
+    "estimatedTime": "15 min",
+    "icon": "📄",
+    "concept": {
+      "summary": "Store and read structured records with the csv and json modules: write student data, read it back, convert types, and compute averages and toppers.",
+      "whatIsIt": "CSV (comma-separated values) stores table rows as plain text; Excel can open it. csv.DictWriter and csv.DictReader map each row to a dictionary, but every value is read back as a string. JSON stores nested data (dicts and lists) and keeps numbers, booleans and null as real types, so it is the standard for web APIs and config files.",
+      "howItWorks": [
+        {
+          "step": 1,
+          "title": "Write CSV",
+          "description": "Open with newline=\"\", create DictWriter with fieldnames, then writeheader() and writerows()."
+        },
+        {
+          "step": 2,
+          "title": "Read CSV",
+          "description": "DictReader gives one dict per row; convert numbers with int() before calculating."
+        },
+        {
+          "step": 3,
+          "title": "JSON",
+          "description": "json.dump/json.load work with files; json.dumps/json.loads convert to and from a string."
+        }
+      ],
+      "keyTerms": [
+        {
+          "term": "CSV",
+          "definition": "Plain-text table format: one record per line, fields separated by commas."
+        },
+        {
+          "term": "DictReader / DictWriter",
+          "definition": "csv classes that read and write rows as dictionaries."
+        },
+        {
+          "term": "JSON",
+          "definition": "JavaScript Object Notation: text format for nested data with real types."
+        },
+        {
+          "term": "Serialization",
+          "definition": "Converting Python objects into a storable text or byte format."
+        }
+      ],
+      "realWorldExample": "Exporting semester results as a CSV for the exam branch, and sending the same data as JSON to a college web portal.",
+      "timeComplexity": "O(n) in the number of records",
+      "spaceComplexity": "O(n) when all rows are loaded into a list",
+      "whenToUse": "CSV for spreadsheet-style tables, JSON for nested data, settings, and data exchanged with web services.",
+      "commonMistakes": [
+        "Doing arithmetic on CSV values without int()/float() (they are strings)",
+        "Opening CSV files without newline=\"\", which adds blank lines on Windows",
+        "Confusing json.dump (to a file) with json.dumps (to a string)",
+        "Writing Python's True/None by hand into JSON instead of true/null (let json do it)"
+      ],
+      "diagramType": "py-csv-json-files"
+    },
+    "quiz": [
+      {
+        "id": 1,
+        "difficulty": "easy",
+        "question": "What is the type of a number read with csv.DictReader?",
+        "options": [
+          "int",
+          "float",
+          "str",
+          "It depends on the number"
+        ],
+        "correct": 2,
+        "explanation": "The csv module reads every field as a string."
+      },
+      {
+        "id": 2,
+        "difficulty": "medium",
+        "question": "Which function turns a Python dict into a JSON string (not a file)?",
+        "options": [
+          "json.dump",
+          "json.dumps",
+          "json.load",
+          "json.loads"
+        ],
+        "correct": 1,
+        "explanation": "dumps = dump to string; dump writes to a file."
+      },
+      {
+        "id": 3,
+        "difficulty": "medium",
+        "question": "How is Python's None written in JSON?",
+        "options": [
+          "None",
+          "nil",
+          "null",
+          "\"\""
+        ],
+        "correct": 2,
+        "explanation": "JSON uses null; json.dumps converts None automatically."
+      }
+    ],
+    "logicHints": {
+      "approach": "Write a list of student dicts to CSV, read it back and compute results, then save the same data as JSON.",
+      "keySteps": [
+        "Step 1: csv.DictWriter with fieldnames; writeheader() and writerows()",
+        "Step 2: Read with csv.DictReader into a list; show that marks is a str",
+        "Step 3: Convert with int() to find the CSE average and topper",
+        "Step 4: json.dump a nested report dict; json.load it back",
+        "Step 5: Show json.dumps and json.loads on a small dict"
+      ],
+      "pseudocode": "WITH open(\"students.csv\", \"w\", newline=\"\") AS f: DictWriter(f, fields).writerows(rows)\nrows = list(DictReader(open(\"students.csv\")))\navg = sum(int(r[\"marks\"]) FOR r IN rows) / len(rows)\njson.dump(report, f); data = json.load(f)"
+    },
+    "referenceSolution": "# CSV and JSON files: write, read and process student records\nimport csv\nimport json\n\nstudents = [\n    {\"roll\": \"22A01\", \"name\": \"Ravi\", \"branch\": \"CSE\", \"marks\": 86},\n    {\"roll\": \"22A02\", \"name\": \"Sneha\", \"branch\": \"ECE\", \"marks\": 91},\n    {\"roll\": \"22A03\", \"name\": \"Arjun\", \"branch\": \"CSE\", \"marks\": 74},\n]\n\n# 1. Write a CSV file (newline=\"\" avoids blank lines on Windows)\nwith open(\"students.csv\", \"w\", newline=\"\") as f:\n    writer = csv.DictWriter(f, fieldnames=[\"roll\", \"name\", \"branch\", \"marks\"])\n    writer.writeheader()\n    writer.writerows(students)\n\n# 2. Read it back: every value comes back as a string\nwith open(\"students.csv\", newline=\"\") as f:\n    rows = list(csv.DictReader(f))\nprint(\"Rows read from CSV:\", len(rows))\nprint(\"Type of marks from CSV:\", type(rows[0][\"marks\"]).__name__)\n\ncse_marks = [int(r[\"marks\"]) for r in rows if r[\"branch\"] == \"CSE\"]\nprint(\"CSE average:\", sum(cse_marks) / len(cse_marks))\ntopper = max(rows, key=lambda r: int(r[\"marks\"]))\nprint(\"Topper:\", topper[\"name\"], topper[\"marks\"])\n\n# 3. JSON keeps types (numbers stay numbers) and supports nesting\nreport = {\"college\": \"JNTUH\", \"year\": 2026, \"students\": students}\nwith open(\"report.json\", \"w\") as f:\n    json.dump(report, f, indent=2)\n\nwith open(\"report.json\") as f:\n    data = json.load(f)\nprint(\"Type of marks from JSON:\", type(data[\"students\"][0][\"marks\"]).__name__)\nprint(\"Students in JSON:\", [s[\"name\"] for s in data[\"students\"]])\n\n# 4. Convert between Python objects and JSON text in memory\ntext = json.dumps({\"name\": \"Sneha\", \"passed\": True, \"backlogs\": None})\nprint(\"JSON text:\", text)\nprint(\"Back to dict:\", json.loads(text))\n"
   },
   "py-oop-classes": {
     "id": "py-oop-classes",
@@ -4185,11 +4751,11 @@ export const PYTHON_CURRICULUM = {
       "pseudocode": "CLASS BankAccount:\n  INIT(owner, balance):\n    self.owner = owner\n    self.balance = balance\n  METHOD deposit(amount): balance += amount\n  METHOD withdraw(amount): balance -= amount"
     },
     "referenceSolution": "# BankAccount OOP in Python\nclass BankAccount:\n    def __init__(self, owner, balance=0):\n        self.owner = owner\n        self.balance = balance\n\n    def deposit(self, amount):\n        if amount > 0:\n            self.balance += amount\n            print(f\"Deposited ${amount}. Balance: ${self.balance}\")\n        return self.balance\n\n    def withdraw(self, amount):\n        if amount > self.balance:\n            print(\"Insufficient funds!\")\n            return False\n        self.balance -= amount\n        print(f\"Withdrew ${amount}. Balance: ${self.balance}\")\n        return True\n\nacc = BankAccount(\"Alice\", 100)\nacc.deposit(50)\nacc.withdraw(30)\nprint(f\"Final balance for {acc.owner}: ${acc.balance}\")\n",
-    "order": 38
+    "order": 43
   },
   "py-oop-encapsulation-operator": {
     "id": "py-oop-encapsulation-operator",
-    "order": 39,
+    "order": 44,
     "title": "Encapsulation (@property) & Operator Overloading",
     "category": "OOP & Error Handling",
     "level": "advanced",
@@ -4404,11 +4970,11 @@ export const PYTHON_CURRICULUM = {
       "pseudocode": "CLASS Shape:\n  METHOD area(): RETURN 0\nCLASS Rectangle(Shape):\n  INIT(w, h): self.w = w, self.h = h\n  METHOD area(): RETURN w * h"
     },
     "referenceSolution": "# Inheritance and Polymorphism in Python\nclass Animal:\n    def __init__(self, name):\n        self.name = name\n\n    def speak(self):\n        return \"...\"\n\nclass Dog(Animal):\n    def speak(self):\n        return \"Woof!\"\n\nclass Cat(Animal):\n    def speak(self):\n        return \"Meow!\"\n\nanimals = [Dog(\"Buddy\"), Cat(\"Luna\")]\nfor a in animals:\n    print(f\"{a.name} says: {a.speak()}\")\n",
-    "order": 40
+    "order": 45
   },
   "py-oop-multiple-inheritance": {
     "id": "py-oop-multiple-inheritance",
-    "order": 41,
+    "order": 46,
     "title": "Multiple Inheritance, super() & MRO",
     "category": "OOP & Error Handling",
     "level": "advanced",
@@ -4492,5 +5058,348 @@ export const PYTHON_CURRICULUM = {
       "pseudocode": "CLASS TA(Student, Staff): use super() and inspect TA.mro()"
     },
     "referenceSolution": "# Multiple Inheritance, super() & Method Resolution Order (MRO)\nclass Device:\n    def info(self):\n        return [\"Device\"]\n\nclass Camera(Device):\n    def info(self):\n        return [\"Camera\"] + super().info()\n\nclass Phone(Device):\n    def info(self):\n        return [\"Phone\"] + super().info()\n\nclass Smartphone(Phone, Camera):\n    def info(self):\n        return [\"Smartphone\"] + super().info()\n\nsp = Smartphone()\nprint(\"Cooperative super() chain:\", \" -> \".join(sp.info()))\nprint(\"MRO:\", [c.__name__ for c in Smartphone.mro()])\n"
+  },
+  "py-class-static-abstract": {
+    "id": "py-class-static-abstract",
+    "order": 47,
+    "title": "Class Methods, Static Methods & Abstract Classes",
+    "category": "OOP & Error Handling",
+    "level": "advanced",
+    "levelNum": 5,
+    "estimatedTime": "15 min",
+    "icon": "🏛️",
+    "concept": {
+      "summary": "Know the three kinds of methods (instance, @classmethod, @staticmethod), class vs instance variables, and abstract base classes with the abc module.",
+      "whatIsIt": "An instance method receives self and works on one object. A class method receives cls and works on the class itself; it is often used as an alternative constructor. A static method receives neither; it is a helper placed inside the class. An abstract base class (ABC) defines methods that subclasses must implement and cannot be instantiated itself.",
+      "howItWorks": [
+        {
+          "step": 1,
+          "title": "Class vs instance variables",
+          "description": "college = \"JNTUH\" at class level is shared by all objects; self.name is stored per object."
+        },
+        {
+          "step": 2,
+          "title": "@classmethod / @staticmethod",
+          "description": "from_string(cls, text) returns cls(...) to build an object; is_pass(marks) is a plain helper with no self."
+        },
+        {
+          "step": 3,
+          "title": "Abstract classes",
+          "description": "Inherit from ABC and mark methods with @abstractmethod; every subclass must override them or it cannot be created."
+        }
+      ],
+      "keyTerms": [
+        {
+          "term": "Instance Method",
+          "definition": "def m(self): works with one object's data."
+        },
+        {
+          "term": "Class Method",
+          "definition": "@classmethod def m(cls): works with the class; can create objects."
+        },
+        {
+          "term": "Static Method",
+          "definition": "@staticmethod def m(): a utility function grouped inside the class."
+        },
+        {
+          "term": "Abstract Base Class",
+          "definition": "A class from abc.ABC with @abstractmethod methods; it cannot be instantiated."
+        }
+      ],
+      "realWorldExample": "A Student class builds objects from a CSV line with a class method, checks pass/fail with a static helper, and a Shape ABC forces every shape to provide area().",
+      "timeComplexity": "O(1) per method call",
+      "spaceComplexity": "O(1) per object (class variables are stored once)",
+      "whenToUse": "Class methods for alternative constructors and class-wide settings, static methods for helpers, ABCs to enforce a common interface.",
+      "commonMistakes": [
+        "Changing a class variable through self (self.count += 1), which creates an instance variable instead",
+        "Forgetting the @classmethod decorator, so cls is not passed",
+        "Trying to create an object of an abstract class (TypeError)",
+        "Not implementing every abstract method in the subclass"
+      ],
+      "diagramType": "py-class-static-abstract"
+    },
+    "quiz": [
+      {
+        "id": 1,
+        "difficulty": "easy",
+        "question": "What is the first parameter of a class method?",
+        "options": [
+          "self",
+          "cls",
+          "None",
+          "this"
+        ],
+        "correct": 1,
+        "explanation": "A @classmethod receives the class as cls."
+      },
+      {
+        "id": 2,
+        "difficulty": "medium",
+        "question": "What happens on Shape() when Shape has an @abstractmethod?",
+        "options": [
+          "It creates an empty Shape",
+          "TypeError: can't instantiate abstract class",
+          "It calls area()",
+          "SyntaxError"
+        ],
+        "correct": 1,
+        "explanation": "Abstract classes cannot be instantiated; only concrete subclasses can."
+      },
+      {
+        "id": 3,
+        "difficulty": "medium",
+        "question": "Which method type needs neither self nor cls?",
+        "options": [
+          "Instance method",
+          "Class method",
+          "Static method",
+          "Constructor"
+        ],
+        "correct": 2,
+        "explanation": "@staticmethod methods are plain functions placed inside the class."
+      }
+    ],
+    "logicHints": {
+      "approach": "Build a Student class that uses all three method types, then a Shape ABC with two subclasses.",
+      "keySteps": [
+        "Step 1: Class variables college and count; __init__ sets name and marks and increments count",
+        "Step 2: @classmethod from_string splits 'Name-Marks' and returns cls(name, int(marks))",
+        "Step 3: @staticmethod is_pass(marks) returns marks >= 40",
+        "Step 4: class Shape(ABC) with @abstractmethod area()",
+        "Step 5: Circle and Rectangle implement area(); show that Shape() raises TypeError"
+      ],
+      "pseudocode": "@classmethod\ndef from_string(cls, text): name, m = text.split(\"-\"); RETURN cls(name, int(m))\n@staticmethod\ndef is_pass(marks): RETURN marks >= 40\nclass Shape(ABC): @abstractmethod def area(self)"
+    },
+    "referenceSolution": "# Class methods, static methods and abstract base classes\nfrom abc import ABC, abstractmethod\n\nclass Student:\n    college = \"JNTUH\"            # class variable: shared by every object\n    count = 0\n\n    def __init__(self, name, marks):\n        self.name = name         # instance variables: one per object\n        self.marks = marks\n        Student.count += 1\n\n    def result(self):            # instance method: uses self\n        return \"Pass\" if Student.is_pass(self.marks) else \"Fail\"\n\n    @classmethod\n    def from_string(cls, text):  # class method: an alternative constructor\n        name, marks = text.split(\"-\")\n        return cls(name, int(marks))\n\n    @classmethod\n    def change_college(cls, new_name):\n        cls.college = new_name\n\n    @staticmethod\n    def is_pass(marks):          # static method: no self or cls, just a helper\n        return marks >= 40\n\ns1 = Student(\"Ravi\", 72)\ns2 = Student.from_string(\"Meena-35\")\nprint(s1.name, s1.result(), \"|\", s2.name, s2.result())\nprint(\"Students created:\", Student.count)\nStudent.change_college(\"Osmania\")\nprint(\"College for both:\", s1.college, s2.college)\nprint(\"Static check 40 marks:\", Student.is_pass(40))\n\nclass Shape(ABC):\n    @abstractmethod\n    def area(self):\n        pass\n\n    def describe(self):          # normal methods are allowed in an abstract class\n        return f\"{type(self).__name__} with area {self.area():.2f}\"\n\nclass Circle(Shape):\n    def __init__(self, r):\n        self.r = r\n    def area(self):\n        return 3.14159 * self.r ** 2\n\nclass Rectangle(Shape):\n    def __init__(self, w, h):\n        self.w, self.h = w, h\n    def area(self):\n        return self.w * self.h\n\nfor shape in [Circle(2), Rectangle(4, 5)]:\n    print(shape.describe())\n\ntry:\n    Shape()\nexcept TypeError as e:\n    print(\"Cannot create Shape:\", type(e).__name__)\n"
+  },
+  "py-multithreading": {
+    "id": "py-multithreading",
+    "order": 48,
+    "title": "Multithreading with threading, Lock & Queue",
+    "category": "Testing & Concurrency",
+    "level": "advanced",
+    "levelNum": 5,
+    "estimatedTime": "15 min",
+    "icon": "🧵",
+    "concept": {
+      "summary": "Run tasks at the same time with the threading module, wait for them with join(), protect shared data with a Lock, and pass work safely with queue.Queue.",
+      "whatIsIt": "A thread is a separate flow of execution inside one program. Threads are ideal when tasks spend time waiting (downloads, file and network I/O). When two threads update the same variable, their steps can interleave and lose updates; a Lock lets only one thread run that section at a time. queue.Queue is already thread-safe, which makes producer-consumer programs simple.",
+      "howItWorks": [
+        {
+          "step": 1,
+          "title": "Create and start",
+          "description": "t = threading.Thread(target=func, args=(...)); t.start() begins running func in parallel."
+        },
+        {
+          "step": 2,
+          "title": "join()",
+          "description": "t.join() makes the main program wait until thread t has finished."
+        },
+        {
+          "step": 3,
+          "title": "Lock and Queue",
+          "description": "with lock: protects counter += 1; q.put() and q.get() pass items between threads safely."
+        }
+      ],
+      "keyTerms": [
+        {
+          "term": "Thread",
+          "definition": "An independent path of execution within a process."
+        },
+        {
+          "term": "join()",
+          "definition": "Blocks until the thread finishes."
+        },
+        {
+          "term": "Lock",
+          "definition": "Allows only one thread at a time into a critical section."
+        },
+        {
+          "term": "Race Condition",
+          "definition": "A bug where the result depends on the timing of threads."
+        },
+        {
+          "term": "GIL",
+          "definition": "CPython's Global Interpreter Lock: threads help with I/O waits, not CPU-heavy work."
+        }
+      ],
+      "realWorldExample": "A college app downloads several notes PDFs at the same time with threads, so the total time is close to the slowest download instead of the sum of all.",
+      "timeComplexity": "I/O tasks overlap; total time is close to the longest task",
+      "spaceComplexity": "O(t) for t threads",
+      "whenToUse": "Waiting-heavy (I/O) tasks; use multiprocessing for heavy calculations.",
+      "commonMistakes": [
+        "Calling t.run() instead of t.start(), which runs the function on the main thread",
+        "Forgetting join(), so results are read before the threads finish",
+        "Updating shared counters without a Lock",
+        "Passing args=(5) instead of args=(5,) (a tuple needs the comma)"
+      ],
+      "diagramType": "py-multithreading"
+    },
+    "quiz": [
+      {
+        "id": 1,
+        "difficulty": "easy",
+        "question": "Which call actually starts a new thread?",
+        "options": [
+          "t.run()",
+          "t.start()",
+          "t.join()",
+          "Thread()"
+        ],
+        "correct": 1,
+        "explanation": "start() creates the new thread, which then calls run()."
+      },
+      {
+        "id": 2,
+        "difficulty": "medium",
+        "question": "Why is with lock: used around counter += 1?",
+        "options": [
+          "To make it faster",
+          "To stop other threads changing counter at the same time",
+          "To print the counter",
+          "Python requires it for integers"
+        ],
+        "correct": 1,
+        "explanation": "counter += 1 is read, add, write; a Lock prevents two threads interleaving those steps."
+      },
+      {
+        "id": 3,
+        "difficulty": "medium",
+        "question": "What does t.join() do?",
+        "options": [
+          "Joins two threads into one",
+          "Waits until thread t finishes",
+          "Restarts the thread",
+          "Locks a variable"
+        ],
+        "correct": 1,
+        "explanation": "join() blocks the caller until the thread is done."
+      }
+    ],
+    "logicHints": {
+      "approach": "Start two waiting tasks in threads and join them, then show a Lock-protected counter and a Queue-based producer-consumer.",
+      "keySteps": [
+        "Step 1: Thread(target=download, args=(name, 0.2, results)); start both, then join both",
+        "Step 2: Measure the time to show they overlapped",
+        "Step 3: 4 threads add 10000 each to a counter inside with lock:",
+        "Step 4: producer puts 1..5 then None; consumer gets until None",
+        "Step 5: Print results and threading.active_count()"
+      ],
+      "pseudocode": "t1 = Thread(target=f, args=(...)); t1.start(); t1.join()\nWITH lock: counter += 1\nproducer: q.put(item) ... q.put(None)\nconsumer: WHILE (item = q.get()) is not None: use(item)"
+    },
+    "referenceSolution": "# Multithreading with the threading module: start, join, Lock and a thread-safe queue\nimport threading\nimport queue\nimport time\n\n# 1. Two threads running a function, joined before the main thread continues\ndef download(file_name, seconds, results):\n    time.sleep(seconds)                 # simulates waiting for I/O\n    results[file_name] = \"done\"\n\nresults = {}\nt1 = threading.Thread(target=download, args=(\"notes.pdf\", 0.2, results))\nt2 = threading.Thread(target=download, args=(\"lab.zip\", 0.2, results))\nstart = time.perf_counter()\nt1.start(); t2.start()\nt1.join(); t2.join()                    # wait for both to finish\nelapsed = time.perf_counter() - start\nprint(\"Downloads:\", dict(sorted(results.items())))\nprint(\"Ran in parallel (one after another would take 0.4 s):\", elapsed < 0.39)\n\n# 2. A Lock makes \"read, add, write\" happen as one step\ncounter = 0\nlock = threading.Lock()\n\ndef add_many(n):\n    global counter\n    for _ in range(n):\n        with lock:                      # only one thread inside at a time\n            counter += 1\n\nworkers = [threading.Thread(target=add_many, args=(10000,)) for _ in range(4)]\nfor w in workers: w.start()\nfor w in workers: w.join()\nprint(\"Counter with Lock:\", counter)\n\n# 3. Producer-consumer with queue.Queue (it does the locking for you)\nq = queue.Queue()\nconsumed = []\n\ndef producer():\n    for item in range(1, 6):\n        q.put(item)\n    q.put(None)                         # sentinel: tells the consumer to stop\n\ndef consumer():\n    while True:\n        item = q.get()\n        if item is None:\n            break\n        consumed.append(item * item)\n\np = threading.Thread(target=producer)\nc = threading.Thread(target=consumer)\np.start(); c.start()\np.join(); c.join()\nprint(\"Consumer squared:\", consumed)\nprint(\"Active threads now:\", threading.active_count())\n"
+  },
+  "py-unittest": {
+    "id": "py-unittest",
+    "order": 49,
+    "title": "Unit Testing with unittest",
+    "category": "Testing & Concurrency",
+    "level": "advanced",
+    "levelNum": 5,
+    "estimatedTime": "15 min",
+    "icon": "🧪",
+    "concept": {
+      "summary": "Check that functions work with automated tests using the unittest module: TestCase classes, assertEqual, assertRaises, setUp and boundary-value testing.",
+      "whatIsIt": "A unit test calls one small piece of code with known inputs and checks the output automatically. In unittest, each test is a method whose name starts with test_ inside a class that inherits from unittest.TestCase. Assertions such as assertEqual fail the test with a clear message when the result is wrong. Testing is a unit in the JNTUH Python syllabus.",
+      "howItWorks": [
+        {
+          "step": 1,
+          "title": "Write the TestCase",
+          "description": "class TestGrade(unittest.TestCase): with methods named test_..."
+        },
+        {
+          "step": 2,
+          "title": "Assert",
+          "description": "self.assertEqual(grade(95), \"O\"); with self.assertRaises(ValueError): grade(105)"
+        },
+        {
+          "step": 3,
+          "title": "Run",
+          "description": "unittest.main() finds and runs every test_ method and reports ok, FAIL or ERROR for each."
+        }
+      ],
+      "keyTerms": [
+        {
+          "term": "Test Case",
+          "definition": "A class of related tests that inherits from unittest.TestCase."
+        },
+        {
+          "term": "Assertion",
+          "definition": "A check like assertEqual, assertTrue, assertAlmostEqual or assertRaises."
+        },
+        {
+          "term": "setUp()",
+          "definition": "A method that runs before every test to prepare common data."
+        },
+        {
+          "term": "Boundary Testing",
+          "definition": "Testing values at the edges, like 89/90 and 39/40, where bugs usually hide."
+        }
+      ],
+      "realWorldExample": "Before a results portal goes live, tests confirm that 90 gives grade O, 39 gives Fail and 105 is rejected, so a later code change cannot silently break grading.",
+      "timeComplexity": "Depends on the code tested; each test should be fast",
+      "spaceComplexity": "O(1) per test",
+      "whenToUse": "Every function with clear inputs and outputs, especially before changing or refactoring code.",
+      "commonMistakes": [
+        "Naming a method check_grade instead of test_grade, so it is never run",
+        "Comparing floats with assertEqual instead of assertAlmostEqual",
+        "Testing only normal values and skipping boundaries and invalid input",
+        "Calling unittest.main() in an online compiler without exit=False, which ends the program early"
+      ],
+      "diagramType": "py-unittest"
+    },
+    "quiz": [
+      {
+        "id": 1,
+        "difficulty": "easy",
+        "question": "Which method name will unittest run automatically?",
+        "options": [
+          "check_total",
+          "testTotal_",
+          "test_total",
+          "total_test"
+        ],
+        "correct": 2,
+        "explanation": "unittest only runs methods whose names start with test."
+      },
+      {
+        "id": 2,
+        "difficulty": "medium",
+        "question": "How do you check that grade(105) raises ValueError?",
+        "options": [
+          "self.assertEqual(grade(105), ValueError)",
+          "with self.assertRaises(ValueError): grade(105)",
+          "self.assertTrue(grade(105))",
+          "try: grade(105) except: pass"
+        ],
+        "correct": 1,
+        "explanation": "assertRaises used as a context manager passes only if that exception is raised."
+      },
+      {
+        "id": 3,
+        "difficulty": "medium",
+        "question": "When does setUp() run?",
+        "options": [
+          "Once for the whole file",
+          "Before every test method",
+          "After all tests",
+          "Only when a test fails"
+        ],
+        "correct": 1,
+        "explanation": "setUp() runs before each test, giving every test fresh data."
+      }
+    ],
+    "logicHints": {
+      "approach": "Write two small functions, then one TestCase class per function covering normal, boundary and invalid inputs.",
+      "keySteps": [
+        "Step 1: Write grade(marks) that raises ValueError outside 0..100",
+        "Step 2: TestGrade: test the top grade and the 89/90 and 39/40 boundaries",
+        "Step 3: Use assertRaises for invalid marks",
+        "Step 4: TestAverage with setUp() data, assertAlmostEqual and an empty-list case",
+        "Step 5: Run with unittest.main(argv=[\"tests\"], verbosity=2, exit=False)"
+      ],
+      "pseudocode": "class TestGrade(unittest.TestCase):\n    def test_boundaries(self): assertEqual(grade(90), \"O\")\n    def test_invalid(self): WITH assertRaises(ValueError): grade(105)\nunittest.main(argv=[\"tests\"], exit=False)"
+    },
+    "referenceSolution": "# Unit testing with the unittest module\nimport unittest\n\ndef grade(marks):\n    if not 0 <= marks <= 100:\n        raise ValueError(\"marks must be between 0 and 100\")\n    if marks >= 90:\n        return \"O\"\n    if marks >= 80:\n        return \"A+\"\n    if marks >= 70:\n        return \"A\"\n    if marks >= 40:\n        return \"Pass\"\n    return \"Fail\"\n\ndef average(nums):\n    return sum(nums) / len(nums)\n\nclass TestGrade(unittest.TestCase):\n    def test_top_grade(self):\n        self.assertEqual(grade(95), \"O\")\n\n    def test_boundaries(self):          # test the edges where bugs usually hide\n        self.assertEqual(grade(90), \"O\")\n        self.assertEqual(grade(89), \"A+\")\n        self.assertEqual(grade(40), \"Pass\")\n        self.assertEqual(grade(39), \"Fail\")\n\n    def test_invalid_marks(self):\n        with self.assertRaises(ValueError):\n            grade(105)\n\nclass TestAverage(unittest.TestCase):\n    def setUp(self):                    # runs before every test in this class\n        self.marks = [70, 80, 90]\n\n    def test_average(self):\n        self.assertAlmostEqual(average(self.marks), 80.0)\n\n    def test_empty_list(self):\n        with self.assertRaises(ZeroDivisionError):\n            average([])\n\nif __name__ == \"__main__\":\n    # argv and exit=False let the tests run inside an online compiler\n    result = unittest.main(argv=[\"tests\"], verbosity=2, exit=False).result\n    print(\"Tests run:\", result.testsRun, \"| Failures:\", len(result.failures), \"| Errors:\", len(result.errors))\n"
   }
 };

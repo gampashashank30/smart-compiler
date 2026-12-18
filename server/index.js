@@ -34,7 +34,7 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const cors = require('cors');
 const { execute, checkCSyntax, isDockerReady, resetDockerCache } = require('./executor');
-const { wantsJsonResponse, validateAiJsonResponse, buildBlockedGuardContent, enforceCompileVerdict, enforcePythonRunVerdict } = require('./ai-response-utils');
+const { wantsJsonResponse, validateAiJsonResponse, buildBlockedGuardContent, enforceCompileVerdict, enforcePythonRunVerdict, enforceCWarnings } = require('./ai-response-utils');
 const { attachWebSocketServer, checkJavaSyntax, checkPythonSyntax } = require('./ws-executor');
 const { computeUserXp, groupWeeklyClean } = require('./admin-xp');
 const { getISTWeekStartStr } = require('./date-utils');
@@ -490,7 +490,9 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
     }
     if (compileCheck.checked) {
       effectiveUserMessage += compileCheck.hasErrors && compileCheck.errors
-        ? `\n[${compilerName} syntax errors:\n${compileCheck.errors}]${analyzeLang === 'python' ? '\n[Also report any logical bugs.]' : ''}`
+        ? `\n[${compilerName} syntax errors:\n${compileCheck.errors}]${analyzeLang !== 'java' ? '\n[Also report any logical bugs.]' : ''}`
+        : analyzeLang === 'c' && compileCheck.warnings
+          ? `\n[GCC: 0 syntax errors; warnings (real bugs, report each as logical):\n${compileCheck.warnings}]`
         : analyzeLang === 'python'
           ? `\n[Python: 0 syntax errors${pythonRun?.exception ? `; last run raised ${pythonRun.exception}${pythonRun.line ? ` on line ${pythonRun.line}` : ''}` : pythonRun?.ok ? '; last run: no exception' : ''}]`
           : `\n[${compilerName}: 0 syntax errors]`;
@@ -635,6 +637,8 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
           : validated.normalizedJson;
         if (isAnalyzeMode && analyzeLang === 'python') {
           content = enforcePythonRunVerdict(content, pythonRun, compileCheck);
+        } else if (isAnalyzeMode && analyzeLang === 'c') {
+          content = enforceCWarnings(content, compileCheck);
         }
         return res.json({
           content,

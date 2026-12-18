@@ -900,6 +900,21 @@ function httpsPost(url, body, timeoutMs = 20_000) {
  * @param {string} code
  * @returns {Promise<{ checked: boolean, hasErrors: boolean, errors: string }>}
  */
+// Warnings that are real bugs for a student (not style noise such as unused variables).
+const C_BUG_WARNINGS = /\[-W(?:implicit-int|implicit-function-declaration|int-conversion|incompatible-pointer-types|format(?:=|-security|-extra-args)?|return-type|(?:sometimes-|maybe-)?uninitialized|return-local-addr|return-stack-address|array-bounds|parentheses|int-to-pointer-cast|pointer-to-int-cast|sizeof-pointer-div|sizeof-array-argument|div-by-zero|division-by-zero|overflow|shift-count-overflow|self-assign|array-compare)\]/;
+
+function pickCWarnings(diagOut) {
+  const out = [];
+  for (const raw of String(diagOut).split(/\r?\n/)) {
+    const m = raw.match(/main\.c:(\d+):(?:\d+:)?\s*warning:\s*(.+)$/i);
+    if (!m || !C_BUG_WARNINGS.test(m[2])) continue;
+    const text = `L${m[1]}: ${m[2].replace(/\s*\[-W[^\]]+\]\s*$/, '').slice(0, 110)}`;
+    if (!out.includes(text)) out.push(text);
+    if (out.length >= 3) break;
+  }
+  return out.join('\n');
+}
+
 async function checkCSyntax(code) {
   if (typeof code !== 'string' || !code.trim()) {
     return { checked: false, hasErrors: false, errors: '' };
@@ -927,7 +942,7 @@ async function checkCSyntax(code) {
     await new Promise((resolve) => {
       const proc = spawn(
         'gcc',
-        [srcFile, '-fsyntax-only', '-std=c99', '-fno-diagnostics-show-caret', '-fmax-errors=5'],
+        [srcFile, '-fsyntax-only', '-std=c99', '-Wall', '-fno-diagnostics-show-caret', '-fmax-errors=5'],
         { stdio: ['ignore', 'pipe', 'pipe'], env: getCleanEnv() }
       );
       proc.stdout.on('data', d => { if (diagOut.length < 8192) diagOut += d.toString(); });
@@ -948,11 +963,12 @@ async function checkCSyntax(code) {
       });
     });
 
-    if (timedOut) {
+    // A compiler that rejects our flags (e.g. clang posing as gcc) gives no verdict about the code.
+    if (timedOut || /unknown argument|unrecognized command[- ]line option/i.test(diagOut)) {
       return { checked: false, hasErrors: false, errors: '' };
     }
     if (exitCode === 0) {
-      return { checked: true, hasErrors: false, errors: '' };
+      return { checked: true, hasErrors: false, errors: '', warnings: pickCWarnings(diagOut) };
     }
 
     const lines = diagOut
@@ -976,5 +992,5 @@ async function checkCSyntax(code) {
   }
 }
 
-module.exports = { execute, checkCSyntax, isDockerReady, resetDockerCache, checkDangerousCode };
+module.exports = { execute, checkCSyntax, pickCWarnings, isDockerReady, resetDockerCache, checkDangerousCode };
 

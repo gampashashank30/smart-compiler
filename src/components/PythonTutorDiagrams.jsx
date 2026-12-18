@@ -675,6 +675,217 @@ export function PythonTutorDiagram({ type }) {
         </DiagramFrame>
       );
 
+    case 'py-digit-number-programs':
+      return (
+        <DiagramFrame accent="#38bdf8" title="Digit Loop: d = n % 10, n //= 10">
+          {[
+            { n: 1729, d: 9, s: 9 },
+            { n: 172, d: 2, s: 11 },
+            { n: 17, d: 7, s: 18 },
+            { n: 1, d: 1, s: 19 },
+          ].map((r, i) => (
+            <g key={r.n}>
+              <rect x={18 + i * 98} y="38" width="88" height="62" rx="7" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.2" />
+              <text x={62 + i * 98} y="56" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">n = {r.n}</text>
+              <text x={62 + i * 98} y="74" fill="#facc15" fontSize="10.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">digit {r.d}</text>
+              <text x={62 + i * 98} y="91" fill="#10b981" fontSize="9" textAnchor="middle" fontFamily="monospace">sum = {r.s}</text>
+            </g>
+          ))}
+          {[
+            ['Perfect', '6 = 1+2+3', '#a78bfa'],
+            ['Strong', '145 = 1!+4!+5!', '#f59e0b'],
+            ['Harshad', '18 % (1+8) == 0', '#10b981'],
+          ].map(([name, ex, color], i) => (
+            <g key={name}>
+              <rect x={18 + i * 131} y="116" width="122" height="62" rx="7" fill="#0f172a" stroke={color} strokeWidth="1.2" />
+              <text x={79 + i * 131} y="138" fill={color} fontSize="10.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">{name}</text>
+              <text x={79 + i * 131} y="160" fill="#e2e8f0" fontSize="9" textAnchor="middle" fontFamily="monospace">{ex}</text>
+            </g>
+          ))}
+        </DiagramFrame>
+      );
+
+    case 'py-modules-random-sys':
+      return (
+        <DiagramFrame accent="#10b981" title="Modules & the __main__ Check">
+          <rect x="150" y="40" width="120" height="58" rx="8" fill="#1e293b" stroke="#10b981" strokeWidth="1.4" />
+          <text x="210" y="62" fill="#10b981" fontSize="11" fontWeight="bold" textAnchor="middle" fontFamily="monospace">main.py</text>
+          <text x="210" y="82" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">import ...</text>
+          {[
+            ['import math', 'math.sqrt()', 18, '#38bdf8', 'url(#py-arr-sky)'],
+            ['from random import randint', 'randint()', 150, '#f59e0b', 'url(#py-arr-amb)'],
+            ['import statistics as st', 'st.mean()', 282, '#a78bfa', 'url(#py-arr-purp)'],
+          ].map(([line, use, x, color, marker]) => (
+            <g key={line}>
+              <rect x={x} y="116" width="120" height="40" rx="6" fill="#0f172a" stroke={color} strokeWidth="1.2" />
+              <text x={x + 60} y="132" fill={color} fontSize="7.5" textAnchor="middle" fontFamily="monospace">{line}</text>
+              <text x={x + 60} y="148" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">{use}</text>
+              <path d={`M ${x + 60} 114 L ${180 + (x - 18) / 132 * 30} 101`} stroke={color} strokeWidth="1.2" markerEnd={marker} />
+            </g>
+          ))}
+          <text x="210" y="176" fill="#facc15" fontSize="9" textAnchor="middle" fontFamily="monospace">if __name__ == "__main__": main()</text>
+          <text x="210" y="188" fill="#94a3b8" fontSize="8" textAnchor="middle" fontFamily="monospace">runs when executed, skipped when imported</text>
+        </DiagramFrame>
+      );
+
+    case 'py-list-duplicates-second-largest':
+      return (
+        <DiagramFrame accent="#f59e0b" title="List Programs">
+          {[78, 92, 65, 92, 88, 65, 70].map((v, i) => {
+            const dup = (i === 3 || i === 5);
+            return (
+              <g key={i}>
+                <rect x={30 + i * 52} y="38" width="44" height="26" rx="4" fill={dup ? '#3f1d24' : '#1e293b'} stroke={dup ? '#f43f5e' : '#f59e0b'} strokeWidth="1.2" />
+                <text x={52 + i * 52} y="55" fill={dup ? '#fda4af' : '#ffffff'} fontSize="10" textAnchor="middle" fontFamily="monospace">{v}</text>
+              </g>
+            );
+          })}
+          <text x="210" y="80" fill="#fda4af" fontSize="9" textAnchor="middle" fontFamily="monospace">repeats are skipped → [78, 92, 65, 88, 70]</text>
+          <rect x="18" y="94" width="186" height="56" rx="7" fill="#0f172a" stroke="#10b981" strokeWidth="1.2" />
+          <text x="111" y="112" fill="#10b981" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">second largest</text>
+          <text x="111" y="128" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">first = 92, second = 88</text>
+          <text x="111" y="143" fill="#94a3b8" fontSize="8" textAnchor="middle" fontFamily="monospace">skip values equal to first</text>
+          <rect x="216" y="94" width="186" height="56" rx="7" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.2" />
+          <text x="309" y="112" fill="#38bdf8" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">rotate left by k</text>
+          <text x="309" y="128" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">nums[k:] + nums[:k]</text>
+          <text x="309" y="143" fill="#94a3b8" fontSize="8" textAnchor="middle" fontFamily="monospace">k %= len(nums) first</text>
+          <text x="210" y="172" fill="#facc15" fontSize="9" textAnchor="middle" fontFamily="monospace">list(dict.fromkeys(nums)) keeps order</text>
+          <text x="210" y="186" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">set(nums) is fast but loses order</text>
+        </DiagramFrame>
+      );
+
+    case 'py-stack-queue-linked-list':
+      return (
+        <DiagramFrame accent="#a78bfa" title="Stack, Queue & Linked List Insert">
+          {[30, 20, 10].map((v, i) => (
+            <g key={v}>
+              <rect x="24" y={38 + i * 26} width="58" height="22" rx="4" fill={i === 0 ? '#4c1d95' : '#1e293b'} stroke="#a78bfa" strokeWidth="1.1" />
+              <text x="53" y={53 + i * 26} fill="#ffffff" fontSize="10" textAnchor="middle" fontFamily="monospace">{v}</text>
+            </g>
+          ))}
+          <text x="53" y="130" fill="#c4b5fd" fontSize="8.5" textAnchor="middle" fontFamily="monospace">pop() top</text>
+          <text x="53" y="144" fill="#94a3b8" fontSize="8" textAnchor="middle" fontFamily="monospace">LIFO</text>
+          {['A', 'B', 'C'].map((v, i) => (
+            <g key={v}>
+              <rect x={118 + i * 34} y="50" width="30" height="24" rx="4" fill={i === 0 ? '#0c4a6e' : '#1e293b'} stroke="#38bdf8" strokeWidth="1.1" />
+              <text x={133 + i * 34} y="66" fill="#ffffff" fontSize="10" textAnchor="middle" fontFamily="monospace">{v}</text>
+            </g>
+          ))}
+          <text x="168" y="94" fill="#38bdf8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">popleft() front</text>
+          <text x="168" y="108" fill="#94a3b8" fontSize="8" textAnchor="middle" fontFamily="monospace">FIFO (deque)</text>
+          {[['1', 250], ['3', 350]].map(([v, x]) => (
+            <g key={v}>
+              <rect x={x} y="46" width="44" height="26" rx="5" fill="#1e293b" stroke="#10b981" strokeWidth="1.2" />
+              <text x={x + 22} y="63" fill="#ffffff" fontSize="10.5" textAnchor="middle" fontFamily="monospace">{v}</text>
+            </g>
+          ))}
+          <rect x="300" y="104" width="44" height="26" rx="5" fill="#064e3b" stroke="#10b981" strokeWidth="1.4" />
+          <text x="322" y="121" fill="#ffffff" fontSize="10.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">2</text>
+          <path d="M 296 59 L 346 59" stroke="#64748b" strokeWidth="1.2" strokeDasharray="3" />
+          <path d="M 336 104 L 362 76" stroke="#10b981" strokeWidth="1.5" markerEnd="url(#py-arr-em)" />
+          <path d="M 278 76 L 304 102" stroke="#f59e0b" strokeWidth="1.5" markerEnd="url(#py-arr-amb)" />
+          <text x="384" y="96" fill="#10b981" fontSize="8" textAnchor="end" fontFamily="monospace">1st</text>
+          <text x="268" y="100" fill="#facc15" fontSize="8" textAnchor="end" fontFamily="monospace">2nd</text>
+          <text x="322" y="150" fill="#10b981" fontSize="8.5" textAnchor="middle" fontFamily="monospace">1) node.next = cur.next</text>
+          <text x="322" y="164" fill="#facc15" fontSize="8.5" textAnchor="middle" fontFamily="monospace">2) cur.next = node</text>
+          <text x="322" y="180" fill="#94a3b8" fontSize="8" textAnchor="middle" fontFamily="monospace">wrong order loses node 3</text>
+        </DiagramFrame>
+      );
+
+    case 'py-csv-json-files':
+      return (
+        <DiagramFrame accent="#38bdf8" title="CSV vs JSON">
+          <rect x="18" y="38" width="186" height="96" rx="7" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.3" />
+          <text x="111" y="56" fill="#38bdf8" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">students.csv</text>
+          <text x="28" y="76" fill="#94a3b8" fontSize="8.5" fontFamily="monospace">roll,name,branch,marks</text>
+          <text x="28" y="92" fill="#e2e8f0" fontSize="8.5" fontFamily="monospace">22A01,Ravi,CSE,86</text>
+          <text x="28" y="108" fill="#e2e8f0" fontSize="8.5" fontFamily="monospace">22A02,Sneha,ECE,91</text>
+          <text x="111" y="126" fill="#f43f5e" fontSize="8.5" textAnchor="middle" fontFamily="monospace">marks → "86" (str)</text>
+          <rect x="216" y="38" width="186" height="96" rx="7" fill="#1e293b" stroke="#10b981" strokeWidth="1.3" />
+          <text x="309" y="56" fill="#10b981" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">report.json</text>
+          <text x="226" y="76" fill="#e2e8f0" fontSize="8.5" fontFamily="monospace">{'{'}"year": 2026,</text>
+          <text x="226" y="92" fill="#e2e8f0" fontSize="8.5" fontFamily="monospace"> "students": [{'{'}...{'}'}],</text>
+          <text x="226" y="108" fill="#e2e8f0" fontSize="8.5" fontFamily="monospace"> "passed": true{'}'}</text>
+          <text x="309" y="126" fill="#10b981" fontSize="8.5" textAnchor="middle" fontFamily="monospace">marks → 86 (int)</text>
+          <text x="111" y="156" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">DictWriter / DictReader</text>
+          <text x="111" y="172" fill="#94a3b8" fontSize="8" textAnchor="middle" fontFamily="monospace">open(..., newline="")</text>
+          <text x="309" y="156" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">dump / load (file)</text>
+          <text x="309" y="172" fill="#94a3b8" fontSize="8" textAnchor="middle" fontFamily="monospace">dumps / loads (string)</text>
+        </DiagramFrame>
+      );
+
+    case 'py-class-static-abstract':
+      return (
+        <DiagramFrame accent="#a78bfa" title="Three Kinds of Methods & Abstract Classes">
+          {[
+            ['instance', 'def result(self)', 'one object', '#38bdf8'],
+            ['@classmethod', 'def from_string(cls)', 'the class', '#10b981'],
+            ['@staticmethod', 'def is_pass(marks)', 'nothing', '#f59e0b'],
+          ].map(([kind, sig, gets, color], i) => (
+            <g key={kind}>
+              <rect x={18 + i * 131} y="38" width="122" height="62" rx="7" fill="#1e293b" stroke={color} strokeWidth="1.2" />
+              <text x={79 + i * 131} y="56" fill={color} fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">{kind}</text>
+              <text x={79 + i * 131} y="74" fill="#e2e8f0" fontSize="7.5" textAnchor="middle" fontFamily="monospace">{sig}</text>
+              <text x={79 + i * 131} y="91" fill="#94a3b8" fontSize="8" textAnchor="middle" fontFamily="monospace">gets: {gets}</text>
+            </g>
+          ))}
+          <rect x="150" y="112" width="120" height="28" rx="6" fill="#0f172a" stroke="#a78bfa" strokeWidth="1.3" />
+          <text x="210" y="130" fill="#c4b5fd" fontSize="9.5" textAnchor="middle" fontFamily="monospace">Shape(ABC): area()</text>
+          <path d="M 190 142 L 120 160" stroke="#a78bfa" strokeWidth="1.3" markerEnd="url(#py-arr-purp)" />
+          <path d="M 230 142 L 300 160" stroke="#a78bfa" strokeWidth="1.3" markerEnd="url(#py-arr-purp)" />
+          <rect x="60" y="162" width="96" height="24" rx="5" fill="#1e293b" stroke="#10b981" strokeWidth="1.1" />
+          <text x="108" y="178" fill="#ffffff" fontSize="9" textAnchor="middle" fontFamily="monospace">Circle</text>
+          <rect x="264" y="162" width="96" height="24" rx="5" fill="#1e293b" stroke="#10b981" strokeWidth="1.1" />
+          <text x="312" y="178" fill="#ffffff" fontSize="9" textAnchor="middle" fontFamily="monospace">Rectangle</text>
+          <text x="404" y="130" fill="#f43f5e" fontSize="8" textAnchor="end" fontFamily="monospace">Shape() → TypeError</text>
+        </DiagramFrame>
+      );
+
+    case 'py-multithreading':
+      return (
+        <DiagramFrame accent="#10b981" title="Threads Overlap While Waiting">
+          <text x="18" y="52" fill="#94a3b8" fontSize="8.5" fontFamily="monospace">one by one</text>
+          <rect x="96" y="40" width="140" height="18" rx="4" fill="#1e293b" stroke="#64748b" strokeWidth="1" />
+          <text x="166" y="53" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">notes.pdf</text>
+          <rect x="236" y="40" width="140" height="18" rx="4" fill="#1e293b" stroke="#64748b" strokeWidth="1" />
+          <text x="306" y="53" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">lab.zip</text>
+          <text x="400" y="53" fill="#f43f5e" fontSize="8.5" textAnchor="end" fontFamily="monospace">0.4s</text>
+          <text x="18" y="82" fill="#94a3b8" fontSize="8.5" fontFamily="monospace">threads</text>
+          <rect x="96" y="70" width="140" height="18" rx="4" fill="#064e3b" stroke="#10b981" strokeWidth="1" />
+          <text x="166" y="83" fill="#ffffff" fontSize="8.5" textAnchor="middle" fontFamily="monospace">t1: notes.pdf</text>
+          <rect x="96" y="92" width="140" height="18" rx="4" fill="#064e3b" stroke="#10b981" strokeWidth="1" />
+          <text x="166" y="105" fill="#ffffff" fontSize="8.5" textAnchor="middle" fontFamily="monospace">t2: lab.zip</text>
+          <text x="262" y="96" fill="#10b981" fontSize="8.5" fontFamily="monospace">0.2s, then join()</text>
+          <rect x="18" y="124" width="186" height="56" rx="7" fill="#0f172a" stroke="#f59e0b" strokeWidth="1.2" />
+          <text x="111" y="142" fill="#facc15" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">with lock:</text>
+          <text x="111" y="158" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">counter += 1</text>
+          <text x="111" y="172" fill="#94a3b8" fontSize="8" textAnchor="middle" fontFamily="monospace">one thread at a time</text>
+          <rect x="216" y="124" width="186" height="56" rx="7" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.2" />
+          <text x="309" y="142" fill="#38bdf8" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">queue.Queue</text>
+          <text x="309" y="158" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">put() → get()</text>
+          <text x="309" y="172" fill="#94a3b8" fontSize="8" textAnchor="middle" fontFamily="monospace">thread-safe hand-off</text>
+        </DiagramFrame>
+      );
+
+    case 'py-unittest':
+      return (
+        <DiagramFrame accent="#10b981" title="unittest: Test, Assert, Report">
+          <rect x="18" y="38" width="150" height="104" rx="7" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.3" />
+          <text x="93" y="56" fill="#38bdf8" fontSize="9" fontWeight="bold" textAnchor="middle" fontFamily="monospace">TestGrade(TestCase)</text>
+          {['test_top_grade', 'test_boundaries', 'test_invalid_marks'].map((t, i) => (
+            <text key={t} x="28" y={78 + i * 20} fill="#e2e8f0" fontSize="8.5" fontFamily="monospace">{t}</text>
+          ))}
+          <path d="M 172 90 L 200 90" stroke="#38bdf8" strokeWidth="1.5" markerEnd="url(#py-arr-sky)" />
+          <rect x="206" y="38" width="196" height="104" rx="7" fill="#0f172a" stroke="#a78bfa" strokeWidth="1.3" />
+          <text x="304" y="56" fill="#c4b5fd" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">assertions</text>
+          <text x="216" y="78" fill="#e2e8f0" fontSize="8" fontFamily="monospace">assertEqual(grade(90), "O")</text>
+          <text x="216" y="98" fill="#e2e8f0" fontSize="8" fontFamily="monospace">assertEqual(grade(39), "Fail")</text>
+          <text x="216" y="118" fill="#e2e8f0" fontSize="8" fontFamily="monospace">assertRaises(ValueError)</text>
+          <rect x="18" y="154" width="384" height="28" rx="6" fill="#064e3b" stroke="#10b981" strokeWidth="1.3" />
+          <text x="210" y="172" fill="#ffffff" fontSize="9.5" textAnchor="middle" fontFamily="monospace">Ran 5 tests ... OK   (a failure shows FAIL + the reason)</text>
+        </DiagramFrame>
+      );
+
     default:
       return (
         <svg viewBox="0 0 400 160" className="w-full max-w-md mx-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 shadow-sm">

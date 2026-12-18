@@ -677,6 +677,219 @@ export function JavaTutorDiagram({ type }) {
         </DiagramFrame>
       );
 
+    case 'java-type-casting-wrappers':
+      return (
+        <DiagramFrame accent="#38bdf8" title="Widening, Narrowing & Autoboxing">
+          {['byte', 'short', 'int', 'long', 'float', 'double'].map((t, i) => (
+            <g key={t}>
+              <rect x={18 + i * 66} y="40" width="56" height="26" rx="5" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.2" />
+              <text x={46 + i * 66} y="57" fill="#e2e8f0" fontSize="10" textAnchor="middle" fontFamily="monospace">{t}</text>
+              {i < 5 && <path d={`M ${75 + i * 66} 53 L ${83 + i * 66} 53`} stroke="#10b981" strokeWidth="1.6" markerEnd="url(#ja-arr-em)" />}
+            </g>
+          ))}
+          <text x="210" y="84" fill="#10b981" fontSize="9.5" textAnchor="middle" fontFamily="monospace">widening: automatic, no data lost</text>
+          <rect x="18" y="96" width="186" height="40" rx="6" fill="#0f172a" stroke="#f43f5e" strokeWidth="1.2" />
+          <text x="111" y="112" fill="#fda4af" fontSize="9.5" textAnchor="middle" fontFamily="monospace">narrowing needs a cast</text>
+          <text x="111" y="128" fill="#ffffff" fontSize="10" textAnchor="middle" fontFamily="monospace">(int) 78.9  →  78</text>
+          <rect x="216" y="96" width="186" height="40" rx="6" fill="#0f172a" stroke="#a78bfa" strokeWidth="1.2" />
+          <text x="309" y="112" fill="#c4b5fd" fontSize="9.5" textAnchor="middle" fontFamily="monospace">parse text with wrappers</text>
+          <text x="309" y="128" fill="#ffffff" fontSize="10" textAnchor="middle" fontFamily="monospace">Integer.parseInt("12")</text>
+          <rect x="60" y="148" width="90" height="30" rx="6" fill="#1e293b" stroke="#f59e0b" strokeWidth="1.2" />
+          <text x="105" y="167" fill="#facc15" fontSize="10.5" textAnchor="middle" fontFamily="monospace">int 45</text>
+          <rect x="270" y="148" width="90" height="30" rx="6" fill="#1e293b" stroke="#f59e0b" strokeWidth="1.2" />
+          <text x="315" y="167" fill="#facc15" fontSize="10.5" textAnchor="middle" fontFamily="monospace">Integer 45</text>
+          <path d="M 154 157 L 264 157" stroke="#f59e0b" strokeWidth="1.5" markerEnd="url(#ja-arr-amb)" />
+          <path d="M 266 170 L 156 170" stroke="#f59e0b" strokeWidth="1.5" markerEnd="url(#ja-arr-amb)" />
+          <text x="210" y="153" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">autoboxing</text>
+          <text x="210" y="184" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">unboxing</text>
+        </DiagramFrame>
+      );
+
+    case 'java-stack-queue-arrays':
+      return (
+        <DiagramFrame accent="#f59e0b" title="Array Stack (LIFO) vs Circular Queue (FIFO)">
+          {[30, 20, 10].map((v, i) => (
+            <g key={v}>
+              <rect x="60" y={44 + i * 30} width="70" height="26" rx="4" fill={i === 0 ? '#78350f' : '#1e293b'} stroke="#f59e0b" strokeWidth="1.2" />
+              <text x="95" y={61 + i * 30} fill="#ffffff" fontSize="11" textAnchor="middle" fontFamily="monospace">{v}</text>
+              <text x="40" y={61 + i * 30} fill="#64748b" fontSize="9" textAnchor="middle" fontFamily="monospace">[{2 - i}]</text>
+            </g>
+          ))}
+          <path d="M 170 57 L 136 57" stroke="#f59e0b" strokeWidth="1.6" markerEnd="url(#ja-arr-amb)" />
+          <text x="176" y="60" fill="#facc15" fontSize="9.5" fontFamily="monospace">top = 2</text>
+          <text x="95" y="150" fill="#e2e8f0" fontSize="9" textAnchor="middle" fontFamily="monospace">push: data[++top] = x</text>
+          <text x="95" y="166" fill="#e2e8f0" fontSize="9" textAnchor="middle" fontFamily="monospace">pop:  return data[top--]</text>
+          <text x="95" y="182" fill="#f43f5e" fontSize="8.5" textAnchor="middle" fontFamily="monospace">top == n-1 → overflow</text>
+          {['2', '3', '4'].map((v, i) => (
+            <g key={v}>
+              <rect x={250 + i * 50} y="70" width="44" height="30" rx="4" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.2" />
+              <text x={272 + i * 50} y="90" fill="#ffffff" fontSize="11" textAnchor="middle" fontFamily="monospace">{v}</text>
+              <text x={272 + i * 50} y="114" fill="#64748b" fontSize="9" textAnchor="middle" fontFamily="monospace">[{i}]</text>
+            </g>
+          ))}
+          <text x="272" y="58" fill="#38bdf8" fontSize="9.5" textAnchor="middle" fontFamily="monospace">front</text>
+          <text x="372" y="58" fill="#10b981" fontSize="9.5" textAnchor="middle" fontFamily="monospace">rear</text>
+          <path d="M 372 124 C 372 148, 272 148, 272 124" fill="none" stroke="#10b981" strokeWidth="1.4" strokeDasharray="4" markerEnd="url(#ja-arr-em)" />
+          <text x="322" y="166" fill="#e2e8f0" fontSize="9" textAnchor="middle" fontFamily="monospace">rear = (rear + 1) % n</text>
+          <text x="322" y="182" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">wraps to reuse freed slots</text>
+        </DiagramFrame>
+      );
+
+    case 'java-inner-anonymous-classes':
+      return (
+        <DiagramFrame accent="#a78bfa" title="Classes Inside a Class">
+          <rect x="18" y="36" width="384" height="104" rx="8" fill="#111827" stroke="#a78bfa" strokeWidth="1.3" />
+          <text x="30" y="52" fill="#c4b5fd" fontSize="10" fontWeight="bold" fontFamily="monospace">class Main  (private String college)</text>
+          <rect x="30" y="62" width="114" height="68" rx="6" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.2" />
+          <text x="87" y="80" fill="#38bdf8" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Inner class</text>
+          <text x="87" y="98" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">Department</text>
+          <text x="87" y="118" fill="#94a3b8" fontSize="8" textAnchor="middle" fontFamily="monospace">outer.new Dept()</text>
+          <rect x="153" y="62" width="114" height="68" rx="6" fill="#1e293b" stroke="#10b981" strokeWidth="1.2" />
+          <text x="210" y="80" fill="#10b981" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">static nested</text>
+          <text x="210" y="98" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">Counter</text>
+          <text x="210" y="118" fill="#94a3b8" fontSize="8" textAnchor="middle" fontFamily="monospace">no outer object</text>
+          <rect x="276" y="62" width="114" height="68" rx="6" fill="#1e293b" stroke="#f59e0b" strokeWidth="1.2" />
+          <text x="333" y="80" fill="#facc15" fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">local class</text>
+          <text x="333" y="98" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">Topper</text>
+          <text x="333" y="118" fill="#94a3b8" fontSize="8" textAnchor="middle" fontFamily="monospace">inside a method</text>
+          <rect x="18" y="148" width="384" height="36" rx="6" fill="#0f172a" stroke="#f43f5e" strokeWidth="1.2" />
+          <text x="210" y="164" fill="#fda4af" fontSize="9.5" textAnchor="middle" fontFamily="monospace">anonymous: new Greeting() {'{'} greet(n) {'{'}...{'}'} {'}'};</text>
+          <text x="210" y="178" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">one-method interface? a lambda does the same</text>
+        </DiagramFrame>
+      );
+
+    case 'java-multi-catch-nested-try':
+      return (
+        <DiagramFrame accent="#f43f5e" title="One try, Many catch Blocks">
+          <rect x="18" y="40" width="130" height="72" rx="7" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.3" />
+          <text x="83" y="58" fill="#38bdf8" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">try</text>
+          <text x="83" y="76" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">parseInt(input)</text>
+          <text x="83" y="90" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">marks[i]</text>
+          <text x="83" y="104" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">x / n</text>
+          {[
+            ['NumberFormatException', '"abc"'],
+            ['ArrayIndexOutOfBounds', 'i = 5'],
+            ['ArithmeticException', 'n = 0'],
+          ].map(([ex, why], i) => (
+            <g key={ex}>
+              <path d={`M 150 76 L 210 ${52 + i * 30}`} stroke="#f43f5e" strokeWidth="1.3" markerEnd="url(#ja-arr-rose)" />
+              <rect x="214" y={40 + i * 30} width="188" height="24" rx="5" fill="#1f1115" stroke="#f43f5e" strokeWidth="1.1" />
+              <text x="222" y={56 + i * 30} fill="#fda4af" fontSize="8.5" fontFamily="monospace">catch {ex}</text>
+              <text x="396" y={56 + i * 30} fill="#94a3b8" fontSize="8" textAnchor="end" fontFamily="monospace">{why}</text>
+            </g>
+          ))}
+          <rect x="18" y="134" width="384" height="22" rx="5" fill="#064e3b" stroke="#10b981" strokeWidth="1.2" />
+          <text x="210" y="149" fill="#ffffff" fontSize="9.5" textAnchor="middle" fontFamily="monospace">finally: always runs (error or not)</text>
+          <text x="210" y="172" fill="#facc15" fontSize="9" textAnchor="middle" fontFamily="monospace">specific catch first, catch (Exception e) last</text>
+          <text x="210" y="186" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">multi-catch: catch (A | B e)</text>
+        </DiagramFrame>
+      );
+
+    case 'java-thread-priority-communication':
+      return (
+        <DiagramFrame accent="#10b981" title="Producer-Consumer with wait() / notify()">
+          <rect x="18" y="44" width="104" height="50" rx="7" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.3" />
+          <text x="70" y="64" fill="#38bdf8" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Producer</text>
+          <text x="70" y="82" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">put(i)</text>
+          <rect x="158" y="40" width="104" height="58" rx="7" fill="#0f172a" stroke="#f59e0b" strokeWidth="1.4" />
+          <text x="210" y="58" fill="#facc15" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Buffer</text>
+          <text x="210" y="74" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">item</text>
+          <text x="210" y="89" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">available?</text>
+          <rect x="298" y="44" width="104" height="50" rx="7" fill="#1e293b" stroke="#a78bfa" strokeWidth="1.3" />
+          <text x="350" y="64" fill="#c4b5fd" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">Consumer</text>
+          <text x="350" y="82" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">get()</text>
+          <path d="M 124 62 L 154 62" stroke="#38bdf8" strokeWidth="1.6" markerEnd="url(#ja-arr-sky)" />
+          <path d="M 264 62 L 294 62" stroke="#a78bfa" strokeWidth="1.6" markerEnd="url(#ja-arr-purp)" />
+          <path d="M 294 82 L 264 82" stroke="#10b981" strokeWidth="1.3" strokeDasharray="3" markerEnd="url(#ja-arr-em)" />
+          <path d="M 154 82 L 124 82" stroke="#10b981" strokeWidth="1.3" strokeDasharray="3" markerEnd="url(#ja-arr-em)" />
+          <text x="70" y="110" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">while(available) wait()</text>
+          <text x="350" y="110" fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">while(!available) wait()</text>
+          <text x="210" y="114" fill="#10b981" fontSize="8.5" textAnchor="middle" fontFamily="monospace">notify() wakes the other</text>
+          {['NEW', 'RUNNABLE', 'WAITING', 'TERMINATED'].map((s, i) => (
+            <g key={s}>
+              <rect x={18 + i * 98} y="134" width="88" height="24" rx="12" fill="#1e293b" stroke="#64748b" strokeWidth="1" />
+              <text x={62 + i * 98} y="150" fill="#e2e8f0" fontSize="9" textAnchor="middle" fontFamily="monospace">{s}</text>
+              {i < 3 && <path d={`M ${107 + i * 98} 146 L ${115 + i * 98} 146`} stroke="#64748b" strokeWidth="1.3" />}
+            </g>
+          ))}
+          <text x="210" y="180" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">priority 1..10 is only a hint to the scheduler</text>
+        </DiagramFrame>
+      );
+
+    case 'java-byte-char-streams-serialization':
+      return (
+        <DiagramFrame accent="#38bdf8" title="Byte Streams, Character Streams & Serialization">
+          {[
+            { y: 40, color: '#38bdf8', label: 'bytes', a: 'FileInputStream', b: 'FileOutputStream', note: 'read() → 0..255, -1 at end' },
+            { y: 88, color: '#10b981', label: 'text', a: 'BufferedReader', b: 'PrintWriter', note: 'readLine() → null at end' },
+            { y: 136, color: '#a78bfa', label: 'object', a: 'ObjectOutputStream', b: 'ObjectInputStream', note: 'transient fields not saved' },
+          ].map(r => (
+            <g key={r.label}>
+              <rect x="18" y={r.y} width="138" height="26" rx="5" fill="#1e293b" stroke={r.color} strokeWidth="1.2" />
+              <text x="87" y={r.y + 17} fill={r.color} fontSize="9" textAnchor="middle" fontFamily="monospace">{r.a}</text>
+              <rect x="186" y={r.y + 4} width="48" height="18" rx="9" fill="#0f172a" stroke="#64748b" strokeWidth="1" />
+              <text x="210" y={r.y + 17} fill="#e2e8f0" fontSize="8.5" textAnchor="middle" fontFamily="monospace">{r.label}</text>
+              <path d={`M 158 ${r.y + 13} L 182 ${r.y + 13}`} stroke={r.color} strokeWidth="1.4" />
+              <path d={`M 236 ${r.y + 13} L 258 ${r.y + 13}`} stroke={r.color} strokeWidth="1.4" />
+              <rect x="262" y={r.y} width="140" height="26" rx="5" fill="#1e293b" stroke={r.color} strokeWidth="1.2" />
+              <text x="332" y={r.y + 17} fill={r.color} fontSize="9" textAnchor="middle" fontFamily="monospace">{r.b}</text>
+              <text x="210" y={r.y + 40} fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">{r.note}</text>
+            </g>
+          ))}
+        </DiagramFrame>
+      );
+
+    case 'java-linkedlist-iterator-legacy':
+      return (
+        <DiagramFrame accent="#a78bfa" title="LinkedList, Iterator & Legacy Classes">
+          {['DS', 'Java', 'DBMS', 'OS'].map((v, i) => (
+            <g key={v}>
+              <rect x={22 + i * 98} y="40" width="72" height="28" rx="5" fill={v.startsWith('D') ? '#3f1d24' : '#1e293b'} stroke={v.startsWith('D') ? '#f43f5e' : '#a78bfa'} strokeWidth="1.2" />
+              <text x={58 + i * 98} y="58" fill="#ffffff" fontSize="10" textAnchor="middle" fontFamily="monospace">{v}</text>
+              {i < 3 && <path d={`M ${96 + i * 98} 50 L ${118 + i * 98} 50`} stroke="#a78bfa" strokeWidth="1.3" markerEnd="url(#ja-arr-purp)" />}
+              {i < 3 && <path d={`M ${118 + i * 98} 60 L ${96 + i * 98} 60`} stroke="#a78bfa" strokeWidth="1.3" markerEnd="url(#ja-arr-purp)" />}
+            </g>
+          ))}
+          <text x="210" y="86" fill="#fda4af" fontSize="9" textAnchor="middle" fontFamily="monospace">it.next() then it.remove() deletes "D..." safely</text>
+          {[
+            ['Vector', 'synchronized list', '#38bdf8'],
+            ['Stack', 'push / pop (LIFO)', '#f59e0b'],
+            ['Hashtable', 'no null keys', '#10b981'],
+            ['Enumeration', 'old iterator', '#94a3b8'],
+          ].map(([name, note, color], i) => (
+            <g key={name}>
+              <rect x={18 + i * 98} y="104" width="90" height="48" rx="6" fill="#0f172a" stroke={color} strokeWidth="1.2" />
+              <text x={63 + i * 98} y="124" fill={color} fontSize="9.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">{name}</text>
+              <text x={63 + i * 98} y="141" fill="#e2e8f0" fontSize="7.5" textAnchor="middle" fontFamily="monospace">{note}</text>
+            </g>
+          ))}
+          <text x="210" y="176" fill="#94a3b8" fontSize="8.5" textAnchor="middle" fontFamily="monospace">legacy classes (Java 1.0), still in java.util</text>
+        </DiagramFrame>
+      );
+
+    case 'java-util-random-date':
+      return (
+        <DiagramFrame accent="#f59e0b" title="java.util Utility Classes">
+          {[
+            ['Random(42)', 'nextInt(6) + 1', '3 4 1 3 1', '#38bdf8'],
+            ['Calendar', 'set(2026, AUGUST, 15)', 'MONTH = 7 (0-based)', '#10b981'],
+            ['StringTokenizer', 'split on ","', 'Hyderabad | Warangal', '#a78bfa'],
+            ['Arrays', 'sort → binarySearch', '[60, 72, 88, 95]', '#f59e0b'],
+          ].map(([name, call, result, color], i) => {
+            const x = 18 + (i % 2) * 196;
+            const y = 38 + Math.floor(i / 2) * 76;
+            return (
+              <g key={name}>
+                <rect x={x} y={y} width="188" height="68" rx="7" fill="#1e293b" stroke={color} strokeWidth="1.3" />
+                <text x={x + 94} y={y + 20} fill={color} fontSize="10.5" fontWeight="bold" textAnchor="middle" fontFamily="monospace">{name}</text>
+                <text x={x + 94} y={y + 39} fill="#e2e8f0" fontSize="9" textAnchor="middle" fontFamily="monospace">{call}</text>
+                <text x={x + 94} y={y + 57} fill="#ffffff" fontSize="9" textAnchor="middle" fontFamily="monospace">{result}</text>
+              </g>
+            );
+          })}
+        </DiagramFrame>
+      );
+
     default:
       return (
         <svg viewBox="0 0 400 160" className="w-full max-w-md mx-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 shadow-sm">

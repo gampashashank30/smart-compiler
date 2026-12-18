@@ -10,7 +10,7 @@ export const JAVA_LEVELS = {
     "name": "Java Fundamentals",
     "color": "#10b981",
     "tag": "beginner",
-    "description": "Core syntax, main() method, JVM basics, primitive data types, and operators"
+    "description": "Core syntax, main() method, JVM basics, primitive data types, type casting, wrapper classes, and operators"
   },
   "2": {
     "name": "Control Flow & Methods",
@@ -22,19 +22,19 @@ export const JAVA_LEVELS = {
     "name": "Arrays & Strings",
     "color": "#f59e0b",
     "tag": "intermediate",
-    "description": "1D and 2D arrays, string immutability, methods, and StringBuilder"
+    "description": "1D and 2D arrays, stack and queue using arrays, string immutability, methods, and StringBuilder"
   },
   "4": {
     "name": "Object-Oriented Java",
     "color": "#6366f1",
     "tag": "intermediate",
-    "description": "Classes, constructors, encapsulation, inheritance, polymorphism, and interfaces"
+    "description": "Classes, constructors, encapsulation, inheritance, polymorphism, interfaces, and inner classes"
   },
   "5": {
     "name": "Collections & Robustness",
     "color": "#8b5cf6",
     "tag": "advanced",
-    "description": "Exceptions (try-catch), ArrayList, HashMap collections, and recursion"
+    "description": "Exceptions, multithreading and inter-thread communication, I/O streams, collections, utility classes, and recursion"
   }
 };
 
@@ -228,6 +228,119 @@ export const JAVA_CURRICULUM = {
     "referenceSolution": "public class Main {\n    public static void main(String[] args) {\n        int studentAge = 21;\n        double gpa = 3.85;\n        char gradeLetter = 'A';\n        boolean isEnrolled = true;\n\n        System.out.println(\"Student Age: \" + studentAge);\n        System.out.println(\"GPA: \" + gpa);\n        System.out.println(\"Grade: \" + gradeLetter);\n        System.out.println(\"Enrolled: \" + isEnrolled);\n    }\n}",
     "order": 2
   },
+  "java-type-casting-wrappers": {
+    "id": "java-type-casting-wrappers",
+    "order": 3,
+    "title": "Type Casting, Wrapper Classes & Autoboxing",
+    "category": "Variables & Types",
+    "level": "beginner",
+    "levelNum": 1,
+    "estimatedTime": "12 min",
+    "icon": "🔄",
+    "concept": {
+      "summary": "Convert values between types safely: automatic widening, explicit narrowing casts, parsing strings with wrapper classes, and autoboxing between int and Integer.",
+      "whatIsIt": "Java is strictly typed, so converting a value from one type to another follows rules. Widening (int to double) is automatic because no data is lost. Narrowing (double to int) needs an explicit cast and may lose data. Every primitive has a wrapper class (Integer, Double, Character...) so it can be used as an object, for example inside an ArrayList.",
+      "howItWorks": [
+        {
+          "step": 1,
+          "title": "Widening",
+          "description": "Smaller to larger type happens automatically: byte -> short -> int -> long -> float -> double."
+        },
+        {
+          "step": 2,
+          "title": "Narrowing",
+          "description": "Larger to smaller needs a cast like (int) 78.9, which cuts off the decimal part to give 78."
+        },
+        {
+          "step": 3,
+          "title": "Wrappers & Autoboxing",
+          "description": "Integer.parseInt(\"12\") turns text into a number; list.add(45) autoboxes int to Integer, and reading it back unboxes it."
+        }
+      ],
+      "keyTerms": [
+        {
+          "term": "Type Casting",
+          "definition": "Converting a value of one data type into another, e.g. (int) 9.7 gives 9."
+        },
+        {
+          "term": "Wrapper Class",
+          "definition": "An object version of a primitive: Integer, Double, Character, Boolean, Long..."
+        },
+        {
+          "term": "Autoboxing / Unboxing",
+          "definition": "Automatic conversion from int to Integer (boxing) and back (unboxing)."
+        },
+        {
+          "term": "parseInt / valueOf",
+          "definition": "Static wrapper methods that convert a String into a number."
+        }
+      ],
+      "realWorldExample": "Marks typed into a form arrive as Strings; Integer.parseInt converts them before computing totals, and ArrayList<Integer> stores them because collections cannot hold primitives.",
+      "timeComplexity": "O(1) per conversion",
+      "spaceComplexity": "O(1)",
+      "whenToUse": "Reading numbers from text, storing numbers in collections, and mixing int/double in formulas.",
+      "commonMistakes": [
+        "Expecting (int) 7.9 to round to 8; casting truncates to 7",
+        "Comparing Integer objects with == instead of equals()",
+        "Calling Integer.parseInt on text like \"12a\", which throws NumberFormatException",
+        "Integer division before widening: 5 / 2 * 1.0 gives 2.0, not 2.5"
+      ],
+      "diagramType": "java-type-casting-wrappers"
+    },
+    "quiz": [
+      {
+        "id": 1,
+        "difficulty": "easy",
+        "question": "What does (int) 78.9 evaluate to?",
+        "options": [
+          "79",
+          "78",
+          "78.9",
+          "Compile error"
+        ],
+        "correct": 1,
+        "explanation": "Casting a double to int truncates the decimal part, so the result is 78."
+      },
+      {
+        "id": 2,
+        "difficulty": "medium",
+        "question": "Which conversion happens automatically without a cast?",
+        "options": [
+          "double to int",
+          "long to int",
+          "int to double",
+          "double to float"
+        ],
+        "correct": 2,
+        "explanation": "int to double is widening: no information is lost, so Java does it automatically."
+      },
+      {
+        "id": 3,
+        "difficulty": "medium",
+        "question": "Integer a = 1000, b = 1000; what is the safe way to check they hold the same value?",
+        "options": [
+          "a == b",
+          "a.equals(b)",
+          "a = b",
+          "a.compareTo(b) == 1"
+        ],
+        "correct": 1,
+        "explanation": "== compares object references; equals() compares the values inside the wrappers."
+      }
+    ],
+    "logicHints": {
+      "approach": "Show each kind of conversion with a small example and print the result so the effect is visible.",
+      "keySteps": [
+        "Step 1: Assign an int to a double variable (widening)",
+        "Step 2: Cast a double to int with (int) and print it (narrowing)",
+        "Step 3: Convert a char to its ASCII code and back with (char)",
+        "Step 4: Use Integer.parseInt and Double.parseDouble on Strings",
+        "Step 5: Add ints to an ArrayList<Integer> and sum them (autoboxing/unboxing)"
+      ],
+      "pseudocode": "double p = marks          // widening\nint r = (int) avg         // narrowing\nint n = Integer.parseInt(\"1205\")\nlist.add(45)               // autoboxing\nfor (Integer s : list) total += s   // unboxing"
+    },
+    "referenceSolution": "// Type Casting, Wrapper Classes & Autoboxing\nimport java.util.ArrayList;\n\npublic class Main {\n    public static void main(String[] args) {\n        // 1. Widening (automatic): int -> long -> double\n        int marks = 87;\n        double percentage = marks;          // int widened to double\n        System.out.println(\"Widening int to double: \" + percentage);\n\n        // 2. Narrowing (explicit cast): double -> int drops the decimal part\n        double average = 78.9;\n        int rounded = (int) average;\n        System.out.println(\"Narrowing 78.9 to int: \" + rounded);\n\n        // 3. char <-> int using ASCII codes\n        char grade = 'A';\n        int code = grade;                   // widening char to int\n        char next = (char) (code + 1);\n        System.out.println(\"ASCII of A: \" + code + \", next char: \" + next);\n\n        // 4. Parsing strings into numbers (wrapper class methods)\n        int rollNo = Integer.parseInt(\"1205\");\n        double cgpa = Double.parseDouble(\"8.45\");\n        System.out.println(\"Parsed roll no + 1: \" + (rollNo + 1) + \", CGPA: \" + cgpa);\n\n        // 5. Autoboxing (int -> Integer) and unboxing (Integer -> int)\n        ArrayList<Integer> scores = new ArrayList<>();\n        scores.add(45);                     // autoboxing\n        scores.add(38);\n        int total = 0;\n        for (Integer s : scores) total += s; // unboxing\n        System.out.println(\"Total from ArrayList<Integer>: \" + total);\n\n        // 6. Useful wrapper constants and conversions\n        System.out.println(\"Integer.MAX_VALUE: \" + Integer.MAX_VALUE);\n        System.out.println(\"Binary of 10: \" + Integer.toBinaryString(10));\n        System.out.println(\"String of 3.5: \" + String.valueOf(3.5).length() + \" chars\");\n\n        // 7. Integer caching: == compares objects, equals() compares values\n        Integer a = 1000, b = 1000;\n        System.out.println(\"a == b: \" + (a == b) + \"  (different objects)\");\n        System.out.println(\"a.equals(b): \" + a.equals(b) + \"  (same value)\");\n    }\n}\n"
+  },
   "java-operators-math": {
     "id": "java-operators-math",
     "title": "Operators & Math Methods",
@@ -306,11 +419,11 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "a = 17, b = 5; exact = (double) a / b; PRINT exact"
     },
     "referenceSolution": "public class Main {\n    public static void main(String[] args) {\n        int a = 17;\n        int b = 5;\n\n        int quotient = a / b;\n        int remainder = a % b;\n        double exact = (double) a / b;\n\n        System.out.println(\"Quotient: \" + quotient);\n        System.out.println(\"Remainder: \" + remainder);\n        System.out.println(\"Exact division: \" + exact);\n        System.out.println(\"Square root of 25: \" + Math.sqrt(25));\n    }\n}",
-    "order": 3
+    "order": 4
   },
   "java-scanner-quadratic": {
     "id": "java-scanner-quadratic",
-    "order": 4,
+    "order": 5,
     "title": "Scanner Input & Quadratic Equation Roots",
     "category": "Operations",
     "level": "beginner",
@@ -475,11 +588,11 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "IF score >= 90 THEN 'A' ELSE IF score >= 80 THEN 'B' ELSE 'C'"
     },
     "referenceSolution": "public class Main {\n    public static void main(String[] args) {\n        int score = 88;\n\n        if (score >= 90) {\n            System.out.println(\"Grade: A - Outstanding\");\n        } else if (score >= 80) {\n            System.out.println(\"Grade: B - Excellent\");\n        } else if (score >= 70) {\n            System.out.println(\"Grade: C - Satisfactory\");\n        } else {\n            System.out.println(\"Grade: F - Needs Improvement\");\n        }\n    }\n}",
-    "order": 5
+    "order": 6
   },
   "java-even-leap-largest": {
     "id": "java-even-leap-largest",
-    "order": 6,
+    "order": 7,
     "title": "Even/Odd, Leap Year & Largest of Three",
     "category": "Control Flow",
     "level": "beginner",
@@ -643,7 +756,7 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "SWITCH day CASE 1: 'Mon' CASE 2: 'Tue' DEFAULT: 'Weekend'"
     },
     "referenceSolution": "public class Main {\n    public static void main(String[] args) {\n        int dayOfWeek = 3;\n        String dayName;\n\n        switch (dayOfWeek) {\n            case 1:\n                dayName = \"Monday\";\n                break;\n            case 2:\n                dayName = \"Tuesday\";\n                break;\n            case 3:\n                dayName = \"Wednesday\";\n                break;\n            case 4:\n                dayName = \"Thursday\";\n                break;\n            case 5:\n                dayName = \"Friday\";\n                break;\n            default:\n                dayName = \"Weekend\";\n                break;\n        }\n\n        System.out.println(\"Day \" + dayOfWeek + \" is \" + dayName);\n    }\n}",
-    "order": 7
+    "order": 8
   },
   "java-loops": {
     "id": "java-loops",
@@ -722,7 +835,7 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "FOR i=1 TO 5 PRINT i; WHILE v <= 16 v = v * 2;"
     },
     "referenceSolution": "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Counting with standard for-loop:\");\n        for (int i = 1; i <= 5; i++) {\n            System.out.println(\"Count: \" + i);\n        }\n\n        System.out.println(\"\\nDoubling with while-loop:\");\n        int val = 1;\n        while (val <= 16) {\n            System.out.println(\"Val: \" + val);\n            val *= 2;\n        }\n    }\n}",
-    "order": 8
+    "order": 9
   },
   "java-break-continue": {
     "id": "java-break-continue",
@@ -797,11 +910,11 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "FOR i=1 TO 10 IF i is even CONTINUE IF i > 7 BREAK PRINT i"
     },
     "referenceSolution": "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Printing odd numbers up to 10, skipping 5:\");\n        for (int i = 1; i <= 10; i++) {\n            if (i % 2 == 0) continue; // Skip evens\n            if (i == 5) continue;      // Skip 5\n            if (i > 7) break;          // Stop early\n            System.out.println(\"Number: \" + i);\n        }\n    }\n}",
-    "order": 9
+    "order": 10
   },
   "java-prime-fibonacci": {
     "id": "java-prime-fibonacci",
-    "order": 10,
+    "order": 11,
     "title": "Prime Numbers & Fibonacci Sequence",
     "category": "Iteration",
     "level": "beginner",
@@ -888,7 +1001,7 @@ export const JAVA_CURRICULUM = {
   },
   "java-palindrome-armstrong": {
     "id": "java-palindrome-armstrong",
-    "order": 11,
+    "order": 12,
     "title": "Palindrome, Reverse & Armstrong Number",
     "category": "Iteration",
     "level": "beginner",
@@ -975,7 +1088,7 @@ export const JAVA_CURRICULUM = {
   },
   "java-patterns-nested-loops": {
     "id": "java-patterns-nested-loops",
-    "order": 12,
+    "order": 13,
     "title": "Nested Loop Star & Number Patterns",
     "category": "Iteration",
     "level": "beginner",
@@ -1137,11 +1250,11 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "FUNCTION gcd(a, b) WHILE b != 0: temp = b, b = a % b, a = temp RETURN a"
     },
     "referenceSolution": "public class Main {\n    public static int calculateGCD(int a, int b) {\n        while (b != 0) {\n            int temp = b;\n            b = a % b;\n            a = temp;\n        }\n        return a;\n    }\n\n    public static boolean isPrime(int n) {\n        if (n <= 1) return false;\n        for (int i = 2; i * i <= n; i++) {\n            if (n % i == 0) return false;\n        }\n        return true;\n    }\n\n    public static void main(String[] args) {\n        System.out.println(\"GCD(48, 18) = \" + calculateGCD(48, 18));\n        System.out.println(\"Is 29 prime? \" + isPrime(29));\n    }\n}",
-    "order": 13
+    "order": 14
   },
   "java-method-overloading": {
     "id": "java-method-overloading",
-    "order": 14,
+    "order": 15,
     "title": "Method Overloading & Varargs (...)",
     "category": "Methods & Modularity",
     "level": "beginner",
@@ -1300,11 +1413,11 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "max = arr[0], sum = 0; FOR item IN arr: IF item > max: max = item; sum += item; PRINT max, sum/len"
     },
     "referenceSolution": "public class Main {\n    public static void main(String[] args) {\n        int[] scores = {85, 92, 78, 96, 89};\n\n        int max = scores[0];\n        int sum = 0;\n\n        for (int s : scores) {\n            if (s > max) max = s;\n            sum += s;\n        }\n\n        double average = (double) sum / scores.length;\n        System.out.println(\"Highest Score: \" + max);\n        System.out.println(\"Average Score: \" + average);\n    }\n}",
-    "order": 15
+    "order": 16
   },
   "java-array-search-sort": {
     "id": "java-array-search-sort",
-    "order": 16,
+    "order": 17,
     "title": "Binary Search, Bubble & Selection Sort",
     "category": "Data Structures",
     "level": "intermediate",
@@ -1467,11 +1580,11 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "FOR r IN rows: FOR c IN cols: IF r == c: sum += m[r][c]"
     },
     "referenceSolution": "public class Main {\n    public static void main(String[] args) {\n        int[][] matrix = {\n            {1, 2, 3},\n            {4, 5, 6},\n            {7, 8, 9}\n        };\n\n        int mainDiagonalSum = 0;\n        for (int r = 0; r < matrix.length; r++) {\n            for (int c = 0; c < matrix[r].length; c++) {\n                if (r == c) mainDiagonalSum += matrix[r][c];\n                System.out.print(matrix[r][c] + \" \");\n            }\n            System.out.println();\n        }\n\n        System.out.println(\"Diagonal Sum: \" + mainDiagonalSum);\n    }\n}",
-    "order": 17
+    "order": 18
   },
   "java-matrix-multiplication": {
     "id": "java-matrix-multiplication",
-    "order": 18,
+    "order": 19,
     "title": "Matrix Addition, Transpose & Multiplication",
     "category": "Data Structures",
     "level": "intermediate",
@@ -1557,6 +1670,119 @@ export const JAVA_CURRICULUM = {
     },
     "referenceSolution": "import java.util.Arrays;\n\npublic class Main {\n    static int[][] multiply(int[][] A, int[][] B) {\n        int rA = A.length, cA = A[0].length, cB = B[0].length;\n        if (cA != B.length) throw new IllegalArgumentException(\"Incompatible dimensions\");\n        int[][] C = new int[rA][cB];\n        for (int i = 0; i < rA; i++) {\n            for (int j = 0; j < cB; j++) {\n                for (int k = 0; k < cA; k++) {\n                    C[i][j] += A[i][k] * B[k][j];\n                }\n            }\n        }\n        return C;\n    }\n\n    public static void main(String[] args) {\n        int[][] A = {{1, 2, 3}, {4, 5, 6}};\n        int[][] B = {{7, 8}, {9, 10}, {11, 12}};\n        int[][] prod = multiply(A, B);\n        System.out.println(\"Product (2x2):\");\n        for (int[] row : prod) System.out.println(\"  \" + Arrays.toString(row));\n    }\n}"
   },
+  "java-stack-queue-arrays": {
+    "id": "java-stack-queue-arrays",
+    "order": 20,
+    "title": "Stack & Queue Using Arrays",
+    "category": "Data Structures",
+    "level": "intermediate",
+    "levelNum": 3,
+    "estimatedTime": "15 min",
+    "icon": "📚",
+    "concept": {
+      "summary": "Build the two most common data structures from a plain array: a stack (last in, first out) and a circular queue (first in, first out), with overflow and underflow checks.",
+      "whatIsIt": "A stack only lets you add and remove at one end, called the top, like a pile of plates. A queue adds at the rear and removes from the front, like a line at a ticket counter. A circular queue wraps the rear index back to 0 so slots freed by dequeue can be reused.",
+      "howItWorks": [
+        {
+          "step": 1,
+          "title": "Stack with top index",
+          "description": "top starts at -1. push does data[++top] = x; pop returns data[top--]. Check top == size-1 (overflow) and top == -1 (underflow)."
+        },
+        {
+          "step": 2,
+          "title": "Queue with front/rear",
+          "description": "enqueue moves rear forward and stores x; dequeue reads data[front] and moves front forward."
+        },
+        {
+          "step": 3,
+          "title": "Circular wrap-around",
+          "description": "rear = (rear + 1) % size reuses empty slots at the start; a count variable tells full from empty."
+        }
+      ],
+      "keyTerms": [
+        {
+          "term": "LIFO",
+          "definition": "Last In, First Out: the stack order. The last pushed item is popped first."
+        },
+        {
+          "term": "FIFO",
+          "definition": "First In, First Out: the queue order. The first added item leaves first."
+        },
+        {
+          "term": "Overflow / Underflow",
+          "definition": "Adding to a full structure / removing from an empty one."
+        },
+        {
+          "term": "Circular Queue",
+          "definition": "A queue whose indexes wrap around with % size so no space is wasted."
+        }
+      ],
+      "realWorldExample": "Undo in an editor and the method call stack use a stack; printer jobs and CPU scheduling use a queue.",
+      "timeComplexity": "O(1) for push, pop, enqueue and dequeue",
+      "spaceComplexity": "O(n) for the array",
+      "whenToUse": "Bracket matching, reversing data, recursion simulation (stack); scheduling and BFS (queue).",
+      "commonMistakes": [
+        "Forgetting the overflow check, causing ArrayIndexOutOfBoundsException",
+        "Using top++ instead of ++top when pushing, which overwrites the wrong slot",
+        "In a linear queue, saying it is full when free slots exist at the front (use a circular queue)",
+        "Telling full from empty only by front == rear without a count"
+      ],
+      "diagramType": "java-stack-queue-arrays"
+    },
+    "quiz": [
+      {
+        "id": 1,
+        "difficulty": "easy",
+        "question": "Push 10, 20, 30 onto a stack, then pop once. What is returned?",
+        "options": [
+          "10",
+          "20",
+          "30",
+          "Stack Underflow"
+        ],
+        "correct": 2,
+        "explanation": "A stack is LIFO: the last pushed value, 30, comes out first."
+      },
+      {
+        "id": 2,
+        "difficulty": "medium",
+        "question": "In an array stack of size 5, when does overflow happen?",
+        "options": [
+          "top == 0",
+          "top == -1",
+          "top == 4",
+          "top == 5"
+        ],
+        "correct": 2,
+        "explanation": "Indexes go from 0 to 4, so the stack is full when top == size - 1 = 4."
+      },
+      {
+        "id": 3,
+        "difficulty": "medium",
+        "question": "Why does a circular queue use rear = (rear + 1) % size?",
+        "options": [
+          "To sort the queue",
+          "To reuse slots freed at the front",
+          "To make dequeue O(n)",
+          "To allow duplicate values"
+        ],
+        "correct": 1,
+        "explanation": "The modulo wraps rear back to 0, so empty slots at the front are reused."
+      }
+    ],
+    "logicHints": {
+      "approach": "Keep an array plus index variables; check the full/empty condition before every operation.",
+      "keySteps": [
+        "Step 1: Stack: int[] data, int top = -1",
+        "Step 2: push: if top == size-1 print overflow, else data[++top] = x",
+        "Step 3: pop: if top == -1 print underflow, else return data[top--]",
+        "Step 4: Queue: front = 0, rear = -1, count = 0",
+        "Step 5: enqueue: rear = (rear+1) % size; dequeue: front = (front+1) % size; update count"
+      ],
+      "pseudocode": "push(x): IF top == n-1 -> overflow ELSE data[++top] = x\npop(): IF top == -1 -> underflow ELSE return data[top--]\nenqueue(x): IF count == n -> full ELSE rear = (rear+1)%n; data[rear] = x; count++\ndequeue(): IF count == 0 -> empty ELSE x = data[front]; front = (front+1)%n; count--"
+    },
+    "referenceSolution": "// Stack (LIFO) and Linear Queue (FIFO) implemented with arrays\npublic class Main {\n    static class Stack {\n        private final int[] data;\n        private int top = -1;\n        Stack(int size) { data = new int[size]; }\n\n        void push(int x) {\n            if (top == data.length - 1) { System.out.println(\"Stack Overflow: cannot push \" + x); return; }\n            data[++top] = x;\n            System.out.println(\"Pushed \" + x);\n        }\n        int pop() {\n            if (top == -1) { System.out.println(\"Stack Underflow\"); return -1; }\n            return data[top--];\n        }\n        int peek() { return top == -1 ? -1 : data[top]; }\n        boolean isEmpty() { return top == -1; }\n    }\n\n    static class Queue {\n        private final int[] data;\n        private int front = 0, rear = -1, count = 0;\n        Queue(int size) { data = new int[size]; }\n\n        void enqueue(int x) {\n            if (count == data.length) { System.out.println(\"Queue Full: cannot add \" + x); return; }\n            rear = (rear + 1) % data.length;   // circular: reuse freed slots\n            data[rear] = x;\n            count++;\n            System.out.println(\"Enqueued \" + x);\n        }\n        int dequeue() {\n            if (count == 0) { System.out.println(\"Queue Empty\"); return -1; }\n            int x = data[front];\n            front = (front + 1) % data.length;\n            count--;\n            return x;\n        }\n    }\n\n    public static void main(String[] args) {\n        System.out.println(\"--- Stack (size 3) ---\");\n        Stack st = new Stack(3);\n        st.push(10); st.push(20); st.push(30); st.push(40);\n        System.out.println(\"Top element: \" + st.peek());\n        while (!st.isEmpty()) System.out.println(\"Popped \" + st.pop());\n        st.pop();\n\n        System.out.println(\"--- Circular Queue (size 3) ---\");\n        Queue q = new Queue(3);\n        q.enqueue(1); q.enqueue(2); q.enqueue(3); q.enqueue(4);\n        System.out.println(\"Dequeued \" + q.dequeue());\n        q.enqueue(4);\n        System.out.println(\"Dequeued \" + q.dequeue() + \", \" + q.dequeue() + \", \" + q.dequeue());\n        q.dequeue();\n    }\n}\n"
+  },
   "java-strings": {
     "id": "java-strings",
     "title": "String Immutability & Methods",
@@ -1635,7 +1861,7 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "PRINT (s1 == s2), PRINT s1.equals(s2), PRINT phrase.trim().toUpperCase()"
     },
     "referenceSolution": "public class Main {\n    public static void main(String[] args) {\n        String s1 = \"Java\";\n        String s2 = new String(\"Java\");\n\n        System.out.println(\"Reference equality (==): \" + (s1 == s2));\n        System.out.println(\"Value equality (.equals): \" + s1.equals(s2));\n\n        String phrase = \"  Hello OpenJDK Platform  \";\n        System.out.println(\"Cleaned: [\" + phrase.trim() + \"]\");\n        System.out.println(\"Upper: \" + phrase.toUpperCase().trim());\n        System.out.println(\"Contains 'Platform': \" + phrase.contains(\"Platform\"));\n    }\n}",
-    "order": 19
+    "order": 21
   },
   "java-stringbuilder": {
     "id": "java-stringbuilder",
@@ -1715,11 +1941,11 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "sb = NEW StringBuilder(); sb.append('Java'); sb.append(' Platform'); PRINT sb.reverse();"
     },
     "referenceSolution": "public class Main {\n    public static void main(String[] args) {\n        StringBuilder sb = new StringBuilder();\n        sb.append(\"Java\");\n        sb.append(\" Virtual \");\n        sb.append(\"Machine\");\n\n        System.out.println(\"Built: \" + sb.toString());\n\n        sb.reverse();\n        System.out.println(\"Reversed: \" + sb.toString());\n    }\n}",
-    "order": 20
+    "order": 22
   },
   "java-string-tokenizer-palindrome": {
     "id": "java-string-tokenizer-palindrome",
-    "order": 21,
+    "order": 23,
     "title": "String Palindrome, Anagram & StringTokenizer",
     "category": "Strings",
     "level": "intermediate",
@@ -1883,11 +2109,11 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "CLASS BankAccount: constructor(owner, balance): this.owner=owner; this.balance=balance"
     },
     "referenceSolution": "public class Main {\n    static class BankAccount {\n        private String owner;\n        private double balance;\n\n        public BankAccount(String owner, double initialDeposit) {\n            this.owner = owner;\n            this.balance = initialDeposit;\n        }\n\n        public void deposit(double amount) {\n            if (amount > 0) balance += amount;\n        }\n\n        public boolean withdraw(double amount) {\n            if (amount <= balance) {\n                balance -= amount;\n                return true;\n            }\n            return false;\n        }\n\n        public void printSummary() {\n            System.out.println(\"Account: \" + owner + \" | Balance: $\" + balance);\n        }\n    }\n\n    public static void main(String[] args) {\n        BankAccount acc = new BankAccount(\"Alice\", 500.0);\n        acc.deposit(250.0);\n        acc.withdraw(100.0);\n        acc.printSummary();\n    }\n}",
-    "order": 22
+    "order": 24
   },
   "java-constructors-this-static": {
     "id": "java-constructors-this-static",
-    "order": 23,
+    "order": 25,
     "title": "Constructor Overloading, this & static Members",
     "category": "Object-Oriented Programming",
     "level": "intermediate",
@@ -2050,7 +2276,7 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "CLASS Employee: PRIVATE salary; SET_SALARY(val): IF val >= 30000: salary = val"
     },
     "referenceSolution": "public class Main {\n    static class Employee {\n        private String id;\n        private double salary;\n\n        public Employee(String id, double salary) {\n            this.id = id;\n            setSalary(salary);\n        }\n\n        public String getId() { return id; }\n\n        public double getSalary() { return salary; }\n\n        public void setSalary(double salary) {\n            if (salary >= 30000.0) {\n                this.salary = salary;\n            } else {\n                System.out.println(\"Salary must meet minimum threshold ($30,000)\");\n            }\n        }\n    }\n\n    public static void main(String[] args) {\n        Employee emp = new Employee(\"EMP-402\", 65000.0);\n        System.out.println(\"Emp ID: \" + emp.getId() + \" | Salary: $\" + emp.getSalary());\n        emp.setSalary(20000.0); // Rejected\n    }\n}",
-    "order": 24
+    "order": 26
   },
   "java-inheritance": {
     "id": "java-inheritance",
@@ -2129,11 +2355,11 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "CLASS Vehicle: method startEngine(); CLASS ElectricCar EXTENDS Vehicle: OVERRIDE startEngine()"
     },
     "referenceSolution": "public class Main {\n    static class Vehicle {\n        protected String brand;\n\n        public Vehicle(String brand) { this.brand = brand; }\n\n        public void startEngine() {\n            System.out.println(brand + \" engine starts humming.\");\n        }\n    }\n\n    static class ElectricCar extends Vehicle {\n        private int batteryPercent;\n\n        public ElectricCar(String brand, int batteryPercent) {\n            super(brand);\n            this.batteryPercent = batteryPercent;\n        }\n\n        @Override\n        public void startEngine() {\n            System.out.println(brand + \" silently powers on with \" + batteryPercent + \"% battery.\");\n        }\n    }\n\n    public static void main(String[] args) {\n        Vehicle myVehicle = new ElectricCar(\"Tesla\", 88);\n        myVehicle.startEngine(); // Polymorphic method dispatch\n    }\n}",
-    "order": 25
+    "order": 27
   },
   "java-method-overriding-super": {
     "id": "java-method-overriding-super",
-    "order": 26,
+    "order": 28,
     "title": "Method Overriding, super & Dynamic Dispatch",
     "category": "Object-Oriented Programming",
     "level": "intermediate",
@@ -2221,7 +2447,7 @@ export const JAVA_CURRICULUM = {
   },
   "java-abstract-shape-area": {
     "id": "java-abstract-shape-area",
-    "order": 27,
+    "order": 29,
     "title": "Abstract Class Shape (Rectangle, Triangle, Circle)",
     "category": "Object-Oriented Programming",
     "level": "intermediate",
@@ -2383,11 +2609,124 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "INTERFACE Flyable; INTERFACE Swimmable; CLASS Duck IMPLEMENTS Flyable, Swimmable"
     },
     "referenceSolution": "public class Main {\n    interface Flyable {\n        void fly();\n    }\n\n    interface Swimmable {\n        void swim();\n    }\n\n    static class Duck implements Flyable, Swimmable {\n        @Override\n        public void fly() {\n            System.out.println(\"Duck is soaring over the lake.\");\n        }\n\n        @Override\n        public void swim() {\n            System.out.println(\"Duck is paddling on water.\");\n        }\n    }\n\n    public static void main(String[] args) {\n        Duck donald = new Duck();\n        donald.fly();\n        donald.swim();\n    }\n}",
-    "order": 28
+    "order": 30
+  },
+  "java-inner-anonymous-classes": {
+    "id": "java-inner-anonymous-classes",
+    "order": 31,
+    "title": "Inner, Static Nested & Anonymous Classes",
+    "category": "Object-Oriented Programming",
+    "level": "intermediate",
+    "levelNum": 4,
+    "estimatedTime": "12 min",
+    "icon": "🪆",
+    "concept": {
+      "summary": "Define classes inside other classes: member inner classes, static nested classes, local classes inside methods, and anonymous classes that implement an interface on the spot.",
+      "whatIsIt": "Java lets you nest a class when it only makes sense together with its outer class. A member inner class belongs to an outer object and can use its private fields. A static nested class does not need an outer object. An anonymous class has no name and is created once, usually to implement an interface or override a method inline.",
+      "howItWorks": [
+        {
+          "step": 1,
+          "title": "Member inner class",
+          "description": "Create it through an outer object: outer.new Department(\"CSE\"). It can read the outer class's private fields."
+        },
+        {
+          "step": 2,
+          "title": "Static nested class",
+          "description": "Use it like a normal class: Main.Counter.add(). It can only use static members of the outer class."
+        },
+        {
+          "step": 3,
+          "title": "Anonymous class / lambda",
+          "description": "new Greeting() { public void greet(...) {...} } implements the interface inline; for one-method interfaces a lambda is shorter."
+        }
+      ],
+      "keyTerms": [
+        {
+          "term": "Inner Class",
+          "definition": "A non-static class declared inside another class; each object is tied to an outer object."
+        },
+        {
+          "term": "Static Nested Class",
+          "definition": "A static class inside another class; it needs no outer object."
+        },
+        {
+          "term": "Local Class",
+          "definition": "A class declared inside a method and visible only there."
+        },
+        {
+          "term": "Anonymous Class",
+          "definition": "A class with no name, declared and instantiated in one expression."
+        }
+      ],
+      "realWorldExample": "Event listeners in Swing/AWT (a JNTUH GUI unit topic) are usually written as anonymous classes, e.g. button.addActionListener(new ActionListener() {...}).",
+      "timeComplexity": "O(1)",
+      "spaceComplexity": "O(1)",
+      "whenToUse": "Helper classes used by only one class, event handlers, and quick one-time interface implementations.",
+      "commonMistakes": [
+        "Writing new Department() from static main without an outer object (compile error)",
+        "Trying to read instance fields from a static nested class",
+        "Forgetting the semicolon after the closing brace of an anonymous class",
+        "Using a lambda for an interface that has more than one abstract method"
+      ],
+      "diagramType": "java-inner-anonymous-classes"
+    },
+    "quiz": [
+      {
+        "id": 1,
+        "difficulty": "easy",
+        "question": "How do you create an object of a member inner class Dept from static main?",
+        "options": [
+          "new Dept()",
+          "Main.new Dept()",
+          "outer.new Dept()",
+          "Dept.create()"
+        ],
+        "correct": 2,
+        "explanation": "A member inner class needs an outer object, so you write outer.new Dept()."
+      },
+      {
+        "id": 2,
+        "difficulty": "medium",
+        "question": "Which nested class can be used without creating an outer object?",
+        "options": [
+          "Member inner class",
+          "Static nested class",
+          "Local class",
+          "None of them"
+        ],
+        "correct": 1,
+        "explanation": "A static nested class is not tied to an outer instance."
+      },
+      {
+        "id": 3,
+        "difficulty": "medium",
+        "question": "What does an anonymous class do?",
+        "options": [
+          "Declares a class with a hidden name to reuse many times",
+          "Declares and creates a one-time class in a single expression",
+          "Makes a class private",
+          "Prevents inheritance"
+        ],
+        "correct": 1,
+        "explanation": "An anonymous class is defined and instantiated at the same place, usually used once."
+      }
+    ],
+    "logicHints": {
+      "approach": "Write one small example of each kind of nested class and call it from main.",
+      "keySteps": [
+        "Step 1: Add a private field to Main and an inner class that prints it",
+        "Step 2: Create the inner object with outer.new Inner()",
+        "Step 3: Add a static nested class with a static method and call it",
+        "Step 4: Declare a local class inside a method",
+        "Step 5: Implement an interface with an anonymous class, then with a lambda"
+      ],
+      "pseudocode": "class Main {\n  private String college\n  class Department { show() uses college }\n  static class Counter { static add() }\n}\nGreeting g = new Greeting() { greet(name) {...} }"
+    },
+    "referenceSolution": "// Inner, Static Nested, Local & Anonymous Classes\ninterface Greeting {\n    void greet(String name);\n}\n\npublic class Main {\n    private String college = \"JNTUH\";\n    private static int studentCount = 0;\n\n    // 1. Member inner class: needs an outer object, can read its private fields\n    class Department {\n        String name;\n        Department(String name) { this.name = name; }\n        void show() { System.out.println(name + \" department of \" + college); }\n    }\n\n    // 2. Static nested class: no outer object needed, sees only static members\n    static class Counter {\n        static void add() { studentCount++; }\n    }\n\n    void localClassDemo() {\n        // 3. Local class: declared inside a method, visible only here\n        class Topper {\n            void announce(String n, double cgpa) { System.out.println(\"Topper: \" + n + \" (\" + cgpa + \")\"); }\n        }\n        new Topper().announce(\"Anjali\", 9.6);\n    }\n\n    public static void main(String[] args) {\n        Main outer = new Main();\n        Main.Department cse = outer.new Department(\"CSE\");\n        cse.show();\n\n        Counter.add();\n        Counter.add();\n        System.out.println(\"Students registered: \" + studentCount);\n\n        outer.localClassDemo();\n\n        // 4. Anonymous class: implements an interface inline, used once\n        Greeting telugu = new Greeting() {\n            @Override\n            public void greet(String name) { System.out.println(\"Namaskaram, \" + name + \"!\"); }\n        };\n        telugu.greet(\"Ravi\");\n\n        // 5. Same interface with a lambda (only works for one-method interfaces)\n        Greeting english = name -> System.out.println(\"Hello, \" + name + \"!\");\n        english.greet(\"Sita\");\n    }\n}\n"
   },
   "java-final-nested-enums": {
     "id": "java-final-nested-enums",
-    "order": 29,
+    "order": 32,
     "title": "final Keyword, Packages Scope & enum",
     "category": "Object-Oriented Programming",
     "level": "intermediate",
@@ -2551,11 +2890,128 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "TRY result = a / b CATCH ArithmeticException RETURN 0 FINALLY cleanup()"
     },
     "referenceSolution": "public class Main {\n    public static int safeDivide(int a, int b) {\n        try {\n            return a / b;\n        } catch (ArithmeticException e) {\n            System.out.println(\"Caught division error: \" + e.getMessage());\n            return 0;\n        } finally {\n            System.out.println(\"Execution cleanup completed.\");\n        }\n    }\n\n    public static void main(String[] args) {\n        System.out.println(\"10 / 2 = \" + safeDivide(10, 2));\n        System.out.println(\"10 / 0 = \" + safeDivide(10, 0));\n    }\n}",
-    "order": 30
+    "order": 33
+  },
+  "java-multi-catch-nested-try": {
+    "id": "java-multi-catch-nested-try",
+    "order": 34,
+    "title": "Multiple catch, Nested try & Built-in Exceptions",
+    "category": "Robustness & Error Handling",
+    "level": "advanced",
+    "levelNum": 5,
+    "estimatedTime": "12 min",
+    "icon": "🧯",
+    "concept": {
+      "summary": "Handle different errors differently: several catch blocks for one try, multi-catch with |, nested try blocks, and the built-in exceptions students meet most often.",
+      "whatIsIt": "One block of code can fail in several ways. Java checks catch blocks from top to bottom and runs the first one whose type matches. Multi-catch (catch (A | B e)) shares one handler. A nested try lets an inner block handle its own errors while the outer block handles the rest. finally always runs.",
+      "howItWorks": [
+        {
+          "step": 1,
+          "title": "Order the catch blocks",
+          "description": "Put specific exceptions (NumberFormatException) before general ones (Exception), or the compiler reports unreachable code."
+        },
+        {
+          "step": 2,
+          "title": "Multi-catch",
+          "description": "catch (NullPointerException | IllegalArgumentException e) handles unrelated exceptions with one block."
+        },
+        {
+          "step": 3,
+          "title": "Nested try",
+          "description": "An inner try/catch handles its own error; anything it does not catch moves outward to the outer try."
+        }
+      ],
+      "keyTerms": [
+        {
+          "term": "ArithmeticException",
+          "definition": "Integer division or modulo by zero."
+        },
+        {
+          "term": "ArrayIndexOutOfBoundsException",
+          "definition": "Using an index below 0 or at least the array length."
+        },
+        {
+          "term": "NumberFormatException",
+          "definition": "Parsing text that is not a valid number, e.g. Integer.parseInt(\"abc\")."
+        },
+        {
+          "term": "NullPointerException",
+          "definition": "Calling a method or field on a null reference."
+        },
+        {
+          "term": "ClassCastException",
+          "definition": "Casting an object to a type it is not, e.g. (Integer) \"text\"."
+        }
+      ],
+      "realWorldExample": "A results portal reads a roll number, looks up marks and divides by subjects; each failure (bad input, missing record, zero subjects) gets its own clear message instead of a crash.",
+      "timeComplexity": "O(1) extra cost per handler",
+      "spaceComplexity": "O(1)",
+      "whenToUse": "Any code where input, indexes, conversions or division can fail in more than one way.",
+      "commonMistakes": [
+        "Putting catch (Exception e) first, which makes later catch blocks unreachable (compile error)",
+        "Using multi-catch with types where one is a subclass of the other (compile error)",
+        "Swallowing exceptions with an empty catch block, hiding the real problem",
+        "Assuming finally is skipped when an exception occurs (it always runs)"
+      ],
+      "diagramType": "java-multi-catch-nested-try"
+    },
+    "quiz": [
+      {
+        "id": 1,
+        "difficulty": "easy",
+        "question": "Which exception does Integer.parseInt(\"12a\") throw?",
+        "options": [
+          "ArithmeticException",
+          "NumberFormatException",
+          "ClassCastException",
+          "NullPointerException"
+        ],
+        "correct": 1,
+        "explanation": "Text that is not a valid integer gives NumberFormatException."
+      },
+      {
+        "id": 2,
+        "difficulty": "medium",
+        "question": "Why must catch (Exception e) come after catch (ArithmeticException e)?",
+        "options": [
+          "It runs faster",
+          "Otherwise the specific block is unreachable and the code does not compile",
+          "Exception cannot be caught",
+          "Order never matters"
+        ],
+        "correct": 1,
+        "explanation": "Exception would match everything first, so Java rejects the unreachable specific catch block."
+      },
+      {
+        "id": 3,
+        "difficulty": "medium",
+        "question": "In catch (NullPointerException | ArithmeticException e), what is this called?",
+        "options": [
+          "Nested try",
+          "Multi-catch",
+          "Chained exception",
+          "Rethrow"
+        ],
+        "correct": 1,
+        "explanation": "The | syntax (Java 7+) is multi-catch: one handler for several exception types."
+      }
+    ],
+    "logicHints": {
+      "approach": "Write one method whose try block can fail in three different ways, then call it with inputs that trigger each one.",
+      "keySteps": [
+        "Step 1: Inside try, parse a String, index an array and divide",
+        "Step 2: Add separate catch blocks for NumberFormatException, ArrayIndexOutOfBoundsException and ArithmeticException",
+        "Step 3: Add a finally block that prints a message",
+        "Step 4: Call the method with a valid case and one bad case for each exception",
+        "Step 5: Add a multi-catch example and a nested try example"
+      ],
+      "pseudocode": "try {\n  n = parseInt(input); print(marks[i] / n)\n} catch (NumberFormatException) {...}\n  catch (ArrayIndexOutOfBoundsException) {...}\n  catch (ArithmeticException) {...}\n  finally { print(\"always runs\") }"
+    },
+    "referenceSolution": "// Multiple catch blocks, nested try and common built-in exceptions\npublic class Main {\n    static void test(String label, String input, int index) {\n        System.out.println(\"Case: \" + label);\n        try {\n            int[] marks = {70, 85, 90};\n            int n = Integer.parseInt(input);          // NumberFormatException\n            System.out.println(\"  marks[\" + index + \"] / n = \" + (marks[index] / n)); // AIOOBE or ArithmeticException\n        } catch (NumberFormatException e) {\n            System.out.println(\"  NumberFormatException: '\" + input + \"' is not a number\");\n        } catch (ArrayIndexOutOfBoundsException e) {\n            System.out.println(\"  ArrayIndexOutOfBoundsException: index \" + index + \" is outside 0..2\");\n        } catch (ArithmeticException e) {\n            System.out.println(\"  ArithmeticException: \" + e.getMessage());\n        } finally {\n            System.out.println(\"  finally: always runs\");\n        }\n    }\n\n    public static void main(String[] args) {\n        test(\"valid\", \"5\", 1);\n        test(\"bad number\", \"abc\", 0);\n        test(\"bad index\", \"2\", 5);\n        test(\"divide by zero\", \"0\", 2);\n\n        // Multi-catch (Java 7+): one block for several unrelated exceptions\n        String s = null;\n        try {\n            System.out.println(s.length());\n        } catch (NullPointerException | IllegalArgumentException e) {\n            System.out.println(\"Multi-catch handled: \" + e.getClass().getSimpleName());\n        }\n\n        // Nested try: the inner handler deals with its own error, the outer one with the rest\n        try {\n            try {\n                Object o = \"text\";\n                Integer i = (Integer) o;              // ClassCastException\n            } catch (ClassCastException e) {\n                System.out.println(\"Inner try caught ClassCastException\");\n            }\n            int[] a = new int[-1];                    // NegativeArraySizeException\n        } catch (NegativeArraySizeException e) {\n            System.out.println(\"Outer try caught NegativeArraySizeException\");\n        }\n    }\n}\n"
   },
   "java-custom-exception": {
     "id": "java-custom-exception",
-    "order": 31,
+    "order": 35,
     "title": "throw, throws & Custom Exceptions",
     "category": "Robustness & Error Handling",
     "level": "advanced",
@@ -2643,7 +3099,7 @@ export const JAVA_CURRICULUM = {
   },
   "java-multithreading-sync": {
     "id": "java-multithreading-sync",
-    "order": 32,
+    "order": 36,
     "title": "Multithreading (Thread, Runnable & synchronized)",
     "category": "Multithreading & Files",
     "level": "advanced",
@@ -2728,9 +3184,126 @@ export const JAVA_CURRICULUM = {
     },
     "referenceSolution": "public class Main {\n    static class SafeCounter {\n        private int count = 0;\n        synchronized void addAndLog(String worker, int val) {\n            count++;\n            int res = (val % 2 == 0) ? val * val : val * val * val;\n            String op = (val % 2 == 0) ? \"square\" : \"cube\";\n            System.out.println(\"[\" + worker + \"] n=\" + val + \" (\" + op + \") -> \" + res + \" | total=\" + count);\n        }\n    }\n\n    public static void main(String[] args) throws InterruptedException {\n        SafeCounter counter = new SafeCounter();\n        Thread evenWorker = new Thread(() -> {\n            for (int n : new int[]{2, 4, 6}) counter.addAndLog(\"EvenThread\", n);\n        });\n        Thread oddWorker = new Thread(() -> {\n            for (int n : new int[]{3, 5, 7}) counter.addAndLog(\"OddThread\", n);\n        });\n        evenWorker.start(); oddWorker.start();\n        evenWorker.join(); oddWorker.join();\n    }\n}"
   },
+  "java-thread-priority-communication": {
+    "id": "java-thread-priority-communication",
+    "order": 37,
+    "title": "Thread Life Cycle, Priorities & Inter-thread Communication",
+    "category": "Multithreading & Files",
+    "level": "advanced",
+    "levelNum": 5,
+    "estimatedTime": "18 min",
+    "icon": "🧵",
+    "concept": {
+      "summary": "Coordinate threads with wait() and notify() in the classic producer-consumer problem, and understand thread states and priorities.",
+      "whatIsIt": "When one thread must wait for another (a consumer waiting for data), busy-looping wastes CPU. Inside a synchronized method, wait() releases the lock and sleeps until another thread calls notify() on the same object. A thread moves through states NEW, RUNNABLE, BLOCKED/WAITING and TERMINATED. Priorities (1 to 10) are hints to the scheduler, not guarantees.",
+      "howItWorks": [
+        {
+          "step": 1,
+          "title": "Shared buffer with a flag",
+          "description": "available tells whether an item is waiting. put() waits while it is true; get() waits while it is false."
+        },
+        {
+          "step": 2,
+          "title": "wait() and notify()",
+          "description": "wait() releases the lock and pauses the thread; notify() wakes one waiting thread on the same object."
+        },
+        {
+          "step": 3,
+          "title": "Always wait in a loop",
+          "description": "while (!available) wait(); re-checks the condition after waking, which protects against spurious wake-ups."
+        }
+      ],
+      "keyTerms": [
+        {
+          "term": "Inter-thread Communication",
+          "definition": "Threads signalling each other using wait(), notify() and notifyAll()."
+        },
+        {
+          "term": "wait()",
+          "definition": "Releases the object's lock and waits until notified. Must be called inside synchronized code."
+        },
+        {
+          "term": "notify() / notifyAll()",
+          "definition": "Wakes one / all threads waiting on the same object."
+        },
+        {
+          "term": "Thread Priority",
+          "definition": "A number from 1 (MIN) to 10 (MAX), default 5; a scheduling hint only."
+        },
+        {
+          "term": "Thread States",
+          "definition": "NEW, RUNNABLE, BLOCKED, WAITING, TIMED_WAITING, TERMINATED."
+        }
+      ],
+      "realWorldExample": "A food-delivery app: the kitchen (producer) prepares orders and the delivery staff (consumer) wait until an order is ready instead of checking every second.",
+      "timeComplexity": "O(n) for n items passed through the buffer",
+      "spaceComplexity": "O(1) for a one-slot buffer",
+      "whenToUse": "Producer-consumer pipelines, task queues, and any thread that must wait for another thread's result.",
+      "commonMistakes": [
+        "Calling wait() or notify() outside synchronized code (IllegalMonitorStateException)",
+        "Using if instead of while around wait(), so the condition is not re-checked",
+        "Expecting MAX_PRIORITY to make a thread always run first",
+        "Calling run() instead of start(), which runs the code on the current thread"
+      ],
+      "diagramType": "java-thread-priority-communication"
+    },
+    "quiz": [
+      {
+        "id": 1,
+        "difficulty": "easy",
+        "question": "What happens if wait() is called outside a synchronized block?",
+        "options": [
+          "Nothing",
+          "The thread stops forever",
+          "IllegalMonitorStateException is thrown",
+          "It becomes notify()"
+        ],
+        "correct": 2,
+        "explanation": "A thread must own the object's lock to call wait(), otherwise Java throws IllegalMonitorStateException."
+      },
+      {
+        "id": 2,
+        "difficulty": "medium",
+        "question": "What does wait() do with the lock?",
+        "options": [
+          "Keeps it",
+          "Releases it while waiting",
+          "Gives it to the main thread only",
+          "Deletes it"
+        ],
+        "correct": 1,
+        "explanation": "wait() releases the lock so the other thread can enter the synchronized method and call notify()."
+      },
+      {
+        "id": 3,
+        "difficulty": "medium",
+        "question": "What is the state of a thread after it has finished run()?",
+        "options": [
+          "NEW",
+          "RUNNABLE",
+          "WAITING",
+          "TERMINATED"
+        ],
+        "correct": 3,
+        "explanation": "A thread that has completed its work is TERMINATED."
+      }
+    ],
+    "logicHints": {
+      "approach": "Make a one-slot buffer class with synchronized put() and get() that wait and notify using a boolean flag.",
+      "keySteps": [
+        "Step 1: Buffer fields: int item; boolean available = false",
+        "Step 2: put(v): while (available) wait(); store v; available = true; notify()",
+        "Step 3: get(): while (!available) wait(); available = false; notify(); return item",
+        "Step 4: Create producer and consumer threads that call put/get 4 times",
+        "Step 5: Set priorities, print states, start both and join them"
+      ],
+      "pseudocode": "synchronized put(v): WHILE available: wait()\n  item = v; available = true; notify()\nsynchronized get(): WHILE NOT available: wait()\n  available = false; notify(); RETURN item"
+    },
+    "referenceSolution": "// Producer-Consumer using wait() / notify(), thread priorities and states\npublic class Main {\n    static class Buffer {\n        private int item;\n        private boolean available = false;   // true when an item is waiting to be consumed\n\n        synchronized void put(int value) throws InterruptedException {\n            while (available) wait();          // wait until the consumer takes the old item\n            item = value;\n            available = true;\n            System.out.println(\"Produced: \" + value);\n            notify();                          // wake the consumer\n        }\n\n        synchronized int get() throws InterruptedException {\n            while (!available) wait();         // wait until the producer puts an item\n            available = false;\n            System.out.println(\"Consumed: \" + item);\n            notify();                          // wake the producer\n            return item;\n        }\n    }\n\n    public static void main(String[] args) throws InterruptedException {\n        Buffer buffer = new Buffer();\n\n        Thread producer = new Thread(() -> {\n            try { for (int i = 1; i <= 4; i++) buffer.put(i); }\n            catch (InterruptedException e) { Thread.currentThread().interrupt(); }\n        }, \"Producer\");\n\n        Thread consumer = new Thread(() -> {\n            try { for (int i = 1; i <= 4; i++) buffer.get(); }\n            catch (InterruptedException e) { Thread.currentThread().interrupt(); }\n        }, \"Consumer\");\n\n        producer.setPriority(Thread.MAX_PRIORITY);   // 10 (a hint to the scheduler, not a guarantee)\n        consumer.setPriority(Thread.MIN_PRIORITY);   // 1\n        System.out.println(\"Priorities: \" + producer.getPriority() + \", \" + consumer.getPriority());\n        System.out.println(\"State before start: \" + producer.getState());\n\n        producer.start();\n        consumer.start();\n        producer.join();\n        consumer.join();\n\n        System.out.println(\"State after join: \" + producer.getState());\n    }\n}\n"
+  },
   "java-file-io-word-count": {
     "id": "java-file-io-word-count",
-    "order": 33,
+    "order": 38,
     "title": "File I/O (FileWriter, BufferedReader & Counts)",
     "category": "Multithreading & Files",
     "level": "advanced",
@@ -2816,6 +3389,123 @@ export const JAVA_CURRICULUM = {
     },
     "referenceSolution": "import java.io.*;\nimport java.nio.file.*;\n\npublic class Main {\n    public static void main(String[] args) throws IOException {\n        Path tmp = Files.createTempFile(\"java_lab_\", \".txt\");\n        try (BufferedWriter bw = Files.newBufferedWriter(tmp)) {\n            bw.write(\"Smart Compiler Java Lab\\n\");\n            bw.write(\"Try with resources closes streams\\n\");\n            bw.write(\"Lines words and characters\");\n        }\n\n        int lines = 0, words = 0, chars = 0;\n        try (BufferedReader br = Files.newBufferedReader(tmp)) {\n            String line;\n            while ((line = br.readLine()) != null) {\n                lines++;\n                chars += line.length();\n                String trimmed = line.trim();\n                if (!trimmed.isEmpty()) words += trimmed.split(\"\\\\s+\").length;\n            }\n        } finally {\n            Files.deleteIfExists(tmp);\n        }\n        System.out.println(\"Lines: \" + lines + \", Words: \" + words + \", Characters: \" + chars);\n    }\n}"
   },
+  "java-byte-char-streams-serialization": {
+    "id": "java-byte-char-streams-serialization",
+    "order": 39,
+    "title": "Byte & Character Streams and Object Serialization",
+    "category": "Multithreading & Files",
+    "level": "advanced",
+    "levelNum": 5,
+    "estimatedTime": "15 min",
+    "icon": "💾",
+    "concept": {
+      "summary": "Use byte streams for raw data, character streams for text, and serialization to save whole objects to a file and load them back.",
+      "whatIsIt": "Java I/O is built on streams. Byte streams (InputStream/OutputStream) move raw bytes and work for any file. Character streams (Reader/Writer) handle text and encodings. Serialization converts an object into bytes with ObjectOutputStream so it can be stored and later rebuilt with ObjectInputStream.",
+      "howItWorks": [
+        {
+          "step": 1,
+          "title": "Byte stream copy",
+          "description": "FileInputStream.read() returns one byte (0-255) or -1 at the end; write each byte to a FileOutputStream."
+        },
+        {
+          "step": 2,
+          "title": "Character stream",
+          "description": "BufferedReader.readLine() reads text line by line; PrintWriter.println() writes lines."
+        },
+        {
+          "step": 3,
+          "title": "Serialization",
+          "description": "The class implements Serializable; writeObject saves it, readObject restores it. transient fields are not saved."
+        }
+      ],
+      "keyTerms": [
+        {
+          "term": "Byte Stream",
+          "definition": "FileInputStream / FileOutputStream: reads and writes 8-bit bytes."
+        },
+        {
+          "term": "Character Stream",
+          "definition": "FileReader / FileWriter / BufferedReader: reads and writes 16-bit characters (text)."
+        },
+        {
+          "term": "Serializable",
+          "definition": "A marker interface that allows objects of a class to be serialized."
+        },
+        {
+          "term": "transient",
+          "definition": "A field modifier meaning 'do not save this field during serialization'."
+        },
+        {
+          "term": "try-with-resources",
+          "definition": "try (stream...) { } closes the streams automatically."
+        }
+      ],
+      "realWorldExample": "A game saves the player's progress object to disk with serialization; a password field marked transient is never written to the save file.",
+      "timeComplexity": "O(n) in the size of the data",
+      "spaceComplexity": "O(1) extra with streaming (one byte or line at a time)",
+      "whenToUse": "Byte streams for images/binary files, character streams for text, serialization to store or send Java objects.",
+      "commonMistakes": [
+        "Forgetting to close streams (use try-with-resources)",
+        "Serializing a class that does not implement Serializable (NotSerializableException)",
+        "Comparing read() with 0 instead of -1 to detect end of file",
+        "Using a character stream to copy an image, which can corrupt the bytes"
+      ],
+      "diagramType": "java-byte-char-streams-serialization"
+    },
+    "quiz": [
+      {
+        "id": 1,
+        "difficulty": "easy",
+        "question": "What does FileInputStream.read() return at the end of the file?",
+        "options": [
+          "0",
+          "null",
+          "-1",
+          "It throws EOFException"
+        ],
+        "correct": 2,
+        "explanation": "read() returns -1 when there are no more bytes."
+      },
+      {
+        "id": 2,
+        "difficulty": "medium",
+        "question": "A Student field is marked transient. After serializing and deserializing, its value is:",
+        "options": [
+          "The original value",
+          "The default value (null/0)",
+          "A random value",
+          "A compile error"
+        ],
+        "correct": 1,
+        "explanation": "transient fields are skipped, so they come back with their default value."
+      },
+      {
+        "id": 3,
+        "difficulty": "easy",
+        "question": "Which stream is best for reading a text file line by line?",
+        "options": [
+          "FileInputStream",
+          "ObjectInputStream",
+          "BufferedReader",
+          "DataOutputStream"
+        ],
+        "correct": 2,
+        "explanation": "BufferedReader (a character stream) has readLine() for text."
+      }
+    ],
+    "logicHints": {
+      "approach": "Do three short experiments: copy bytes, write and read text lines, then serialize and deserialize one object.",
+      "keySteps": [
+        "Step 1: Write bytes with FileOutputStream, then copy them with a read()/write() loop until -1",
+        "Step 2: Write two lines with PrintWriter and read them with BufferedReader.readLine()",
+        "Step 3: Make a Student class implement Serializable and mark password transient",
+        "Step 4: writeObject to a file, then readObject and cast back to Student",
+        "Step 5: Print the fields and the File size"
+      ],
+      "pseudocode": "WHILE (b = in.read()) != -1: out.write(b)\nWHILE (line = br.readLine()) != null: print(line)\noos.writeObject(student)\nStudent s = (Student) ois.readObject()"
+    },
+    "referenceSolution": "// Byte streams, character streams and object serialization\nimport java.io.*;\n\npublic class Main {\n    static class Student implements Serializable {\n        private static final long serialVersionUID = 1L;\n        String name;\n        int rollNo;\n        transient String password;   // transient fields are NOT saved\n        Student(String name, int rollNo, String password) {\n            this.name = name; this.rollNo = rollNo; this.password = password;\n        }\n    }\n\n    public static void main(String[] args) throws IOException, ClassNotFoundException {\n        // 1. Byte stream: copy raw bytes (works for any file: images, audio, text)\n        try (FileOutputStream out = new FileOutputStream(\"data.bin\")) {\n            out.write(new byte[]{65, 66, 67, 10});      // \"ABC\\n\"\n        }\n        try (FileInputStream in = new FileInputStream(\"data.bin\");\n             FileOutputStream copy = new FileOutputStream(\"copy.bin\")) {\n            int b, count = 0;\n            while ((b = in.read()) != -1) { copy.write(b); count++; }\n            System.out.println(\"Byte stream copied \" + count + \" bytes\");\n        }\n\n        // 2. Character stream: reads and writes text (handles encodings)\n        try (PrintWriter pw = new PrintWriter(new FileWriter(\"notes.txt\"))) {\n            pw.println(\"Unit 3: Streams\");\n            pw.println(\"Unit 4: Collections\");\n        }\n        try (BufferedReader br = new BufferedReader(new FileReader(\"notes.txt\"))) {\n            String line;\n            while ((line = br.readLine()) != null) System.out.println(\"Read line: \" + line);\n        }\n\n        // 3. Serialization: save a whole object to a file, then read it back\n        try (ObjectOutputStream oos = new ObjectOutputStream(new FileOutputStream(\"student.ser\"))) {\n            oos.writeObject(new Student(\"Kiran\", 42, \"secret123\"));\n        }\n        try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream(\"student.ser\"))) {\n            Student s = (Student) ois.readObject();\n            System.out.println(\"Deserialized: \" + s.name + \", roll \" + s.rollNo + \", password = \" + s.password);\n        }\n\n        // 4. File class: information about a file\n        File f = new File(\"notes.txt\");\n        System.out.println(\"notes.txt exists: \" + f.exists() + \", size: \" + f.length() + \" bytes\");\n    }\n}\n"
+  },
   "java-arraylist-collections": {
     "id": "java-arraylist-collections",
     "title": "ArrayList & Dynamic Collections",
@@ -2894,11 +3584,128 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "list = NEW ArrayList(); list.add('Java'); list.add('Python'); SORT list; REMOVE item;"
     },
     "referenceSolution": "import java.util.ArrayList;\nimport java.util.Collections;\n\npublic class Main {\n    public static void main(String[] args) {\n        ArrayList<String> languages = new ArrayList<>();\n        languages.add(\"Java\");\n        languages.add(\"Python\");\n        languages.add(\"C++\");\n        languages.add(\"Rust\");\n\n        System.out.println(\"Initial list size: \" + languages.size());\n        Collections.sort(languages);\n\n        for (String lang : languages) {\n            System.out.println(\"- \" + lang);\n        }\n\n        languages.remove(\"C++\");\n        System.out.println(\"After removal: \" + languages);\n    }\n}",
-    "order": 34
+    "order": 40
+  },
+  "java-linkedlist-iterator-legacy": {
+    "id": "java-linkedlist-iterator-legacy",
+    "order": 41,
+    "title": "LinkedList, Iterator & Legacy Classes (Vector, Stack, Hashtable)",
+    "category": "Collections Framework",
+    "level": "advanced",
+    "levelNum": 5,
+    "estimatedTime": "15 min",
+    "icon": "🗂️",
+    "concept": {
+      "summary": "Use LinkedList for fast insertion at both ends, Iterator and ListIterator to traverse and remove safely, and the legacy synchronized classes Vector, Stack, Hashtable and Enumeration.",
+      "whatIsIt": "The Collections Framework gives ready-made data structures. LinkedList is a doubly linked list. Iterator walks any collection and is the only safe way to remove while looping. Before Java 1.2, Java had Vector, Stack, Hashtable and Enumeration; they still exist, are synchronized (thread-safe) and appear in the JNTUH collections unit.",
+      "howItWorks": [
+        {
+          "step": 1,
+          "title": "LinkedList",
+          "description": "addFirst/addLast/removeFirst work in O(1) because only links change."
+        },
+        {
+          "step": 2,
+          "title": "Iterator / ListIterator",
+          "description": "hasNext() and next() walk forward; it.remove() deletes safely; ListIterator can also go backwards with hasPrevious()/previous()."
+        },
+        {
+          "step": 3,
+          "title": "Legacy classes",
+          "description": "Vector is a synchronized ArrayList, Stack extends Vector with push/pop, Hashtable is a synchronized map that rejects null keys, Enumeration is the old iterator."
+        }
+      ],
+      "keyTerms": [
+        {
+          "term": "Iterator",
+          "definition": "An object to traverse a collection: hasNext(), next(), remove()."
+        },
+        {
+          "term": "ListIterator",
+          "definition": "An Iterator for lists that can move in both directions and modify elements."
+        },
+        {
+          "term": "Vector",
+          "definition": "A growable, synchronized array (legacy)."
+        },
+        {
+          "term": "Hashtable",
+          "definition": "A synchronized key-value map that does not allow null keys or values (legacy)."
+        },
+        {
+          "term": "Enumeration",
+          "definition": "The legacy iterator with hasMoreElements() and nextElement()."
+        }
+      ],
+      "realWorldExample": "A music playlist uses a LinkedList so songs can be added to the front or end quickly, and an Iterator to skip and remove songs while playing.",
+      "timeComplexity": "LinkedList add/remove at ends O(1), get(i) O(n); Hashtable get/put O(1) average",
+      "spaceComplexity": "O(n)",
+      "whenToUse": "LinkedList for frequent insertions at the ends; Iterator whenever you remove during traversal; legacy classes when maintaining old code or needing simple built-in synchronization.",
+      "commonMistakes": [
+        "Removing with list.remove() inside a for-each loop (ConcurrentModificationException)",
+        "Calling next() twice in one loop iteration and skipping elements",
+        "Putting a null key or value in a Hashtable (NullPointerException)",
+        "Using LinkedList.get(i) in a loop, which is O(n) each time"
+      ],
+      "diagramType": "java-linkedlist-iterator-legacy"
+    },
+    "quiz": [
+      {
+        "id": 1,
+        "difficulty": "medium",
+        "question": "How do you safely remove elements while traversing a list?",
+        "options": [
+          "list.remove() in a for-each loop",
+          "Iterator.remove()",
+          "Set the element to null",
+          "It is impossible"
+        ],
+        "correct": 1,
+        "explanation": "Iterator.remove() deletes the current element without causing ConcurrentModificationException."
+      },
+      {
+        "id": 2,
+        "difficulty": "easy",
+        "question": "Which legacy class is a LIFO structure?",
+        "options": [
+          "Vector",
+          "Hashtable",
+          "Stack",
+          "Enumeration"
+        ],
+        "correct": 2,
+        "explanation": "Stack extends Vector and provides push(), pop() and peek()."
+      },
+      {
+        "id": 3,
+        "difficulty": "medium",
+        "question": "What happens on hashtable.put(null, 1)?",
+        "options": [
+          "Stores it",
+          "Returns false",
+          "Throws NullPointerException",
+          "Replaces all keys"
+        ],
+        "correct": 2,
+        "explanation": "Hashtable does not allow null keys or values; HashMap does allow one null key."
+      }
+    ],
+    "logicHints": {
+      "approach": "Create each collection, perform two or three operations, and print the result after each step.",
+      "keySteps": [
+        "Step 1: LinkedList: addFirst, addLast, removeFirst, getFirst",
+        "Step 2: Iterator: remove every subject that starts with 'D'",
+        "Step 3: ListIterator from the end: print backwards with previous()",
+        "Step 4: Vector + Enumeration: add values and sum them",
+        "Step 5: Stack push/pop a word; Hashtable put/get and try a null key"
+      ],
+      "pseudocode": "it = list.iterator()\nWHILE it.hasNext(): IF it.next() starts with \"D\": it.remove()\nli = list.listIterator(size)\nWHILE li.hasPrevious(): print(li.previous())"
+    },
+    "referenceSolution": "// LinkedList, Iterator/ListIterator and legacy classes (Vector, Stack, Hashtable, Enumeration)\nimport java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        // 1. LinkedList: fast insert/remove at both ends\n        LinkedList<String> subjects = new LinkedList<>(List.of(\"DS\", \"Java\", \"DBMS\"));\n        subjects.addFirst(\"Maths\");\n        subjects.addLast(\"OS\");\n        subjects.removeFirst();\n        System.out.println(\"LinkedList: \" + subjects + \", first = \" + subjects.getFirst());\n\n        // 2. Iterator: the safe way to remove while looping\n        Iterator<String> it = subjects.iterator();\n        while (it.hasNext()) {\n            if (it.next().startsWith(\"D\")) it.remove();\n        }\n        System.out.println(\"After removing D-subjects: \" + subjects);\n\n        // 3. ListIterator: move both directions\n        ListIterator<String> li = subjects.listIterator(subjects.size());\n        StringBuilder reverse = new StringBuilder();\n        while (li.hasPrevious()) reverse.append(li.previous()).append(' ');\n        System.out.println(\"Backwards: \" + reverse.toString().trim());\n\n        // 4. Vector: synchronized (thread-safe) growable array\n        Vector<Integer> v = new Vector<>();\n        for (int i = 1; i <= 5; i++) v.add(i * 10);\n        v.removeElementAt(0);\n        System.out.println(\"Vector: \" + v + \", capacity >= size: \" + (v.capacity() >= v.size()));\n\n        // 5. Enumeration: the older iterator used by Vector and Hashtable\n        Enumeration<Integer> en = v.elements();\n        int sum = 0;\n        while (en.hasMoreElements()) sum += en.nextElement();\n        System.out.println(\"Sum via Enumeration: \" + sum);\n\n        // 6. Stack: LIFO, extends Vector\n        Stack<Character> stack = new Stack<>();\n        for (char c : \"JNTU\".toCharArray()) stack.push(c);\n        StringBuilder popped = new StringBuilder();\n        while (!stack.isEmpty()) popped.append(stack.pop());\n        System.out.println(\"Stack pop order: \" + popped);\n\n        // 7. Hashtable: synchronized map, no null keys or values\n        Hashtable<String, Integer> seats = new Hashtable<>();\n        seats.put(\"CSE\", 180);\n        seats.put(\"ECE\", 120);\n        seats.put(\"EEE\", 60);\n        System.out.println(\"CSE seats: \" + seats.get(\"CSE\") + \", total branches: \" + seats.size());\n        try {\n            seats.put(null, 0);\n        } catch (NullPointerException e) {\n            System.out.println(\"Hashtable rejects null keys\");\n        }\n    }\n}\n"
   },
   "java-doubly-linked-list": {
     "id": "java-doubly-linked-list",
-    "order": 35,
+    "order": 42,
     "title": "Doubly Linked List (Insert, Delete & Display)",
     "category": "Data Structures",
     "level": "advanced",
@@ -3061,11 +3868,11 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "FOR word IN words: map.put(word, map.getOrDefault(word, 0) + 1); PRINT map"
     },
     "referenceSolution": "import java.util.HashMap;\nimport java.util.Map;\n\npublic class Main {\n    public static void main(String[] args) {\n        String sentence = \"apple banana apple orange banana apple\";\n        String[] words = sentence.split(\" \");\n\n        Map<String, Integer> frequencyMap = new HashMap<>();\n\n        for (String w : words) {\n            frequencyMap.put(w, frequencyMap.getOrDefault(w, 0) + 1);\n        }\n\n        for (Map.Entry<String, Integer> entry : frequencyMap.entrySet()) {\n            System.out.println(entry.getKey() + \": \" + entry.getValue());\n        }\n    }\n}",
-    "order": 36
+    "order": 43
   },
   "java-hashset-treemap-sort": {
     "id": "java-hashset-treemap-sort",
-    "order": 37,
+    "order": 44,
     "title": "HashSet, TreeMap & Comparable Sorting",
     "category": "Collections Framework",
     "level": "advanced",
@@ -3151,9 +3958,122 @@ export const JAVA_CURRICULUM = {
     },
     "referenceSolution": "import java.util.*;\n\npublic class Main {\n    static class Student implements Comparable<Student> {\n        String name; int score;\n        Student(String name, int score) { this.name = name; this.score = score; }\n        @Override public int compareTo(Student o) {\n            int cmp = Integer.compare(o.score, this.score);\n            return (cmp != 0) ? cmp : this.name.compareTo(o.name);\n        }\n    }\n\n    public static void main(String[] args) {\n        List<Student> list = Arrays.asList(\n            new Student(\"Rohan\", 88), new Student(\"Ananya\", 95), new Student(\"Diya\", 95)\n        );\n        Collections.sort(list);\n        System.out.println(\"Ranked Students:\");\n        for (Student s : list) System.out.println(\"  \" + s.name + \" -> \" + s.score);\n\n        Set<String> uniqueDepts = new HashSet<>(Arrays.asList(\"CSE\", \"IT\", \"CSE\", \"AI\"));\n        System.out.println(\"Unique Depts (\" + uniqueDepts.size() + \"): \" + uniqueDepts);\n\n        Map<String, Integer> tree = new TreeMap<>();\n        tree.put(\"Python\", 40); tree.put(\"C\", 80); tree.put(\"Java\", 55);\n        System.out.println(\"Sorted TreeMap: \" + tree);\n    }\n}"
   },
+  "java-util-random-date": {
+    "id": "java-util-random-date",
+    "order": 45,
+    "title": "java.util Utility Classes: Random, Calendar, StringTokenizer & Arrays",
+    "category": "Collections Framework",
+    "level": "advanced",
+    "levelNum": 5,
+    "estimatedTime": "10 min",
+    "icon": "🧰",
+    "concept": {
+      "summary": "Use the java.util helper classes from the syllabus: Random for random numbers, Date and Calendar for dates, StringTokenizer for splitting text, and Arrays/Collections for sorting and searching.",
+      "whatIsIt": "java.util contains ready-made utility classes so you do not have to write common logic yourself. Random generates numbers (a fixed seed repeats the same sequence). Calendar builds and changes dates. StringTokenizer breaks a string into tokens. Arrays and Collections provide sort, binarySearch, max and toString.",
+      "howItWorks": [
+        {
+          "step": 1,
+          "title": "Random",
+          "description": "new Random(seed).nextInt(n) gives 0 to n-1, so nextInt(6) + 1 is a dice roll."
+        },
+        {
+          "step": 2,
+          "title": "Calendar",
+          "description": "set(year, month, day) where months start at 0 (Calendar.AUGUST is 7); add() moves the date forward."
+        },
+        {
+          "step": 3,
+          "title": "Helpers",
+          "description": "StringTokenizer(text, \",\") splits by commas; Arrays.sort and Collections.sort order data; Arrays.binarySearch needs sorted input."
+        }
+      ],
+      "keyTerms": [
+        {
+          "term": "Random",
+          "definition": "Pseudo-random number generator; the same seed gives the same sequence."
+        },
+        {
+          "term": "Calendar",
+          "definition": "Class for reading and changing date fields like DAY_OF_MONTH and MONTH."
+        },
+        {
+          "term": "StringTokenizer",
+          "definition": "Splits a string into tokens using delimiter characters."
+        },
+        {
+          "term": "Arrays / Collections",
+          "definition": "Static helper methods for arrays and collections (sort, search, max, fill)."
+        }
+      ],
+      "realWorldExample": "An exam app generates a 4-digit OTP with Random, sets the exam date with Calendar, and sorts student marks with Arrays.sort before ranking.",
+      "timeComplexity": "Random/Calendar O(1); sorting O(n log n); binarySearch O(log n)",
+      "spaceComplexity": "O(1) extra (sorting arrays of primitives is in place)",
+      "whenToUse": "Games and OTPs (Random), deadlines and age calculation (Calendar), parsing simple text (StringTokenizer), sorting and searching (Arrays/Collections).",
+      "commonMistakes": [
+        "Forgetting Calendar months start at 0 (January is 0)",
+        "Expecting nextInt(6) to include 6 (its range is 0 to 5)",
+        "Calling Arrays.binarySearch on an unsorted array",
+        "Creating a new Random inside a loop with the same seed, repeating the same number"
+      ],
+      "diagramType": "java-util-random-date"
+    },
+    "quiz": [
+      {
+        "id": 1,
+        "difficulty": "easy",
+        "question": "What range does rnd.nextInt(6) + 1 produce?",
+        "options": [
+          "0 to 6",
+          "1 to 6",
+          "1 to 7",
+          "0 to 5"
+        ],
+        "correct": 1,
+        "explanation": "nextInt(6) gives 0 to 5; adding 1 gives 1 to 6."
+      },
+      {
+        "id": 2,
+        "difficulty": "medium",
+        "question": "cal.get(Calendar.MONTH) for 15 August returns:",
+        "options": [
+          "8",
+          "7",
+          "August",
+          "15"
+        ],
+        "correct": 1,
+        "explanation": "Calendar months are 0-based, so August is 7."
+      },
+      {
+        "id": 3,
+        "difficulty": "medium",
+        "question": "What must be true before calling Arrays.binarySearch?",
+        "options": [
+          "The array is sorted",
+          "The array has no duplicates",
+          "The array length is even",
+          "The array holds Strings"
+        ],
+        "correct": 0,
+        "explanation": "Binary search only works on sorted data."
+      }
+    ],
+    "logicHints": {
+      "approach": "Try each utility class in a few lines and print the result; use a seed so the output repeats.",
+      "keySteps": [
+        "Step 1: Random(42): print 5 dice rolls and a 4-digit OTP",
+        "Step 2: Calendar: set 15 August 2026, print its parts, add 30 days",
+        "Step 3: StringTokenizer: split a comma-separated list of cities",
+        "Step 4: Arrays.sort marks and binarySearch a value",
+        "Step 5: Collections.sort and Collections.max on a list of names"
+      ],
+      "pseudocode": "rnd = Random(42); roll = rnd.nextInt(6) + 1\ncal.set(2026, AUGUST, 15); cal.add(DAY_OF_MONTH, 30)\nst = StringTokenizer(text, \",\"); WHILE st.hasMoreTokens(): print(st.nextToken())\nArrays.sort(marks); Arrays.binarySearch(marks, 88)"
+    },
+    "referenceSolution": "// java.util utility classes: Random, Date/Calendar, StringTokenizer, Arrays and Collections\nimport java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        // 1. Random with a fixed seed gives the same sequence every run (useful for testing)\n        Random rnd = new Random(42);\n        System.out.print(\"Dice rolls (seed 42): \");\n        for (int i = 0; i < 5; i++) System.out.print((rnd.nextInt(6) + 1) + \" \");\n        System.out.println();\n\n        // 2. Generate a 4-digit OTP in range 1000..9999\n        int otp = 1000 + rnd.nextInt(9000);\n        System.out.println(\"OTP is 4 digits: \" + (String.valueOf(otp).length() == 4));\n\n        // 3. Calendar: build a date and read its parts (months start at 0!)\n        Calendar cal = Calendar.getInstance();\n        cal.set(2026, Calendar.AUGUST, 15);\n        System.out.println(\"Day: \" + cal.get(Calendar.DAY_OF_MONTH)\n            + \", Month (0-based): \" + cal.get(Calendar.MONTH)\n            + \", Year: \" + cal.get(Calendar.YEAR));\n        cal.add(Calendar.DAY_OF_MONTH, 30);\n        System.out.println(\"30 days later month index: \" + cal.get(Calendar.MONTH));\n\n        // 4. Date: current time in milliseconds since 1 Jan 1970\n        Date now = new Date();\n        System.out.println(\"Date has time value: \" + (now.getTime() > 0));\n\n        // 5. StringTokenizer: split a line into words\n        StringTokenizer st = new StringTokenizer(\"Hyderabad,Warangal,Karimnagar\", \",\");\n        System.out.println(\"Cities: \" + st.countTokens());\n        while (st.hasMoreTokens()) System.out.println(\"  \" + st.nextToken());\n\n        // 6. Arrays and Collections helper methods\n        int[] marks = {72, 95, 60, 88};\n        Arrays.sort(marks);\n        System.out.println(\"Sorted marks: \" + Arrays.toString(marks)\n            + \", index of 88: \" + Arrays.binarySearch(marks, 88));\n        List<String> names = new ArrayList<>(List.of(\"Ravi\", \"Anu\", \"Kiran\"));\n        Collections.sort(names);\n        System.out.println(\"Sorted names: \" + names + \", max: \" + Collections.max(names));\n    }\n}\n"
+  },
   "java-generics-stack": {
     "id": "java-generics-stack",
-    "order": 38,
+    "order": 46,
     "title": "Generics (<T>) & Stack Balanced Brackets",
     "category": "Collections Framework",
     "level": "advanced",
@@ -3317,11 +4237,11 @@ export const JAVA_CURRICULUM = {
       "pseudocode": "FUNCTION fib(n): IF n <= 0 RETURN 0; IF n == 1 RETURN 1; RETURN fib(n-1) + fib(n-2)"
     },
     "referenceSolution": "public class Main {\n    public static int fibonacci(int n) {\n        if (n <= 0) return 0;\n        if (n == 1) return 1;\n        return fibonacci(n - 1) + fibonacci(n - 2);\n    }\n\n    public static void main(String[] args) {\n        System.out.println(\"Fibonacci Sequence (first 8 terms):\");\n        for (int i = 0; i < 8; i++) {\n            System.out.print(fibonacci(i) + \" \");\n        }\n        System.out.println();\n    }\n}",
-    "order": 39
+    "order": 47
   },
   "java-lambda-streams": {
     "id": "java-lambda-streams",
-    "order": 40,
+    "order": 48,
     "title": "Lambda Expressions & Java Streams API",
     "category": "Algorithms",
     "level": "advanced",

@@ -219,6 +219,42 @@ function enforceCompileVerdict(normalizedJson, check, compiler = 'compiler') {
   return JSON.stringify(wrapped ? { ...parsed, issues: merged } : merged);
 }
 
+const C_WARNING_TEXT = [
+  [/return type defaults to|type specifier missing/i, 'The function has no return type; write int (or void) before its name.'],
+  [/format .*expects|format specifies type/i, 'The printf/scanf format does not match the variable type (%d int, %c char, %f float, %lf double in scanf).'],
+  [/makes pointer from integer|makes integer from pointer|incompatible (integer|pointer) to (pointer|integer)/i, 'An int is stored where a pointer is expected (or the reverse); check the * and & levels.'],
+  [/incompatible pointer type/i, 'The pointer types do not match; check the * level and the type.'],
+  [/uninitiali[sz]ed/i, 'A variable is used before it is given a value.'],
+  [/control reaches end of non-void|non-void function does not return/i, 'A function that returns a value can reach its end without a return.'],
+  [/address of (local|stack)/i, 'It returns the address of a local variable, which is gone after the function returns.'],
+  [/assignment as a condition|using the result of an assignment/i, '= inside a condition assigns; use == to compare.'],
+  [/implicit declaration/i, 'The function is used before it is declared; add its prototype or #include.'],
+];
+
+/**
+ * C only: when gcc compiled the code, nothing is "syntax"; every bug-level gcc warning
+ * becomes a "logical" issue unless the model already reported that line.
+ * @param {string} normalizedJson
+ * @param {{checked?:boolean, hasErrors?:boolean, warnings?:string}|null} check
+ */
+function enforceCWarnings(normalizedJson, check) {
+  if (!check || !check.checked || check.hasErrors) return normalizedJson;
+  let parsed;
+  try { parsed = JSON.parse(normalizedJson); } catch { return normalizedJson; }
+  const wrapped = !Array.isArray(parsed) && parsed && Array.isArray(parsed.issues);
+  let issues = (Array.isArray(parsed) ? parsed : wrapped ? parsed.issues : [parsed]).filter(i => i && typeof i === 'object');
+  issues = issues.map(i => String(i.type).toLowerCase() === 'syntax' ? { ...i, type: 'logical' } : i);
+  for (const line of String(check.warnings || '').split('\n')) {
+    const m = line.match(/^L(\d+):\s*(.+)$/);
+    if (!m || issues.some(i => Number(i.line) === Number(m[1]) && String(i.type).toLowerCase() !== 'clean')) continue;
+    const text = (C_WARNING_TEXT.find(([re]) => re.test(m[2])) || [null, `GCC warning: ${m[2]}`])[1];
+    issues.push({ type: 'logical', hint: 'GCC compiled it but warned about this line.', line: Number(m[1]), description: text, fix: text, corrected_code_snippet: '' });
+  }
+  if (issues.some(i => String(i.type).toLowerCase() !== 'clean')) issues = issues.filter(i => String(i.type).toLowerCase() !== 'clean');
+  const out = issues.map((i, idx) => ({ ...i, id: String(i.type).toLowerCase() === 'clean' ? 0 : idx + 1 }));
+  return JSON.stringify(wrapped ? { ...parsed, issues: out } : out);
+}
+
 const PY_EXCEPTION_TEXT = {
   IndexError: 'A list index is outside the list (valid indexes are 0 to len-1).',
   KeyError: 'The dictionary does not have this key.',
@@ -298,4 +334,5 @@ module.exports = {
   wantsJsonResponse,
   validateAiJsonResponse,
   buildBlockedGuardContent,
+  enforceCWarnings,
 };
