@@ -561,32 +561,6 @@
   font-weight: 500;
 }
 
-/* ─── 5. Radar ──────────────────────────────────────────────────── */
-.radarWrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-}
-.radarSvg {
-  width: 100%;
-  max-width: 380px;
-  overflow: visible;
-  display: block;
-}
-.radarLegend {
-  display: flex;
-  gap: 16px;
-}
-.radarLegItem {
-  display: flex;
-  align-items: center;
-  font-size: 11px;
-  color: #64748b;
-  font-weight: 500;
-}
-
 /* ─── 6. Milestones ─────────────────────────────────────────────── */
 .milestonesWrap {
   display: flex;
