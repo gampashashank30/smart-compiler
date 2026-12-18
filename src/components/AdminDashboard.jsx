@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { supabase } from '../supabaseClient.js';
 import { getRowEffectiveStreak } from '../analytics.js';
 import styles from './AdminDashboard.module.css';
@@ -8,6 +8,29 @@ const LANG_META = [
   { key: 'java', label: 'Java', short: 'Ja', color: '#f97316', bg: '#fff7ed', border: '#fed7aa' },
   { key: 'python', label: 'Python', short: 'Py', color: '#10b981', bg: '#ecfdf5', border: '#a7f3d0' },
 ];
+
+const PAGE_SIZES = [25, 50, 100];
+
+/** XP as the server computed it with the Leaderboard's rules (null = unavailable). */
+function getUserXp(user) {
+  const xp = user && typeof user.xp === 'object' && user.xp ? user.xp : null;
+  return {
+    allTime: Number.isFinite(xp?.all_time) ? xp.all_time : null,
+    week: Number.isFinite(xp?.week) ? xp.week : null,
+    weekClean: Number.isFinite(xp?.week_clean_runs) ? xp.week_clean_runs : null,
+    weekStreak: Number.isFinite(xp?.week_streak) ? xp.week_streak : null,
+    byLang: xp?.by_lang && typeof xp.by_lang === 'object' ? xp.by_lang : null,
+  };
+}
+
+/**
+ * Weekly streak shown in the admin: the same authoritative value the Leaderboard uses
+ * (server-computed from user_daily_runs), falling back to the saved stats fields.
+ */
+function getAdminStreak(user) {
+  const xp = getUserXp(user);
+  return xp.weekStreak !== null ? xp.weekStreak : getRowEffectiveStreak(user);
+}
 
 function getUserLangStats(user) {
   const runsMap = (user.runs_by_lang && typeof user.runs_by_lang === 'object') ? user.runs_by_lang : {};
@@ -35,7 +58,7 @@ function getUserLangStats(user) {
   return out;
 }
 
-function LanguageSplitSection({ users }) {
+function LanguageSplitSection({ users, totalMistakes }) {
   const totals = {
     c: { runs: 0, clean: 0, bugs: 0, students: 0 },
     java: { runs: 0, clean: 0, bugs: 0, students: 0 },
@@ -53,7 +76,10 @@ function LanguageSplitSection({ users }) {
   }
 
   const grandRuns = LANG_META.reduce((s, l) => s + totals[l.key].runs, 0);
-  const grandBugs = LANG_META.reduce((s, l) => s + totals[l.key].bugs, 0);
+  const langBugsSum = LANG_META.reduce((s, l) => s + totals[l.key].bugs, 0);
+  // One mistakes total everywhere: the same number as the "Total Mistakes" card.
+  const grandBugs = Number.isFinite(totalMistakes) ? totalMistakes : langBugsSum;
+  const untaggedBugs = grandBugs - langBugsSum;
 
   return (
     <section className={styles.section}>
@@ -63,6 +89,13 @@ function LanguageSplitSection({ users }) {
           <span className={styles.sectionSub}>
             Live distribution across C, Java, and Python sessions ({grandRuns.toLocaleString()} runs · {grandBugs.toLocaleString()} mistakes)
           </span>
+          {untaggedBugs !== 0 && (
+            <span className={styles.sectionSub} style={{ display: 'block', color: '#b45309' }}>
+              {untaggedBugs > 0
+                ? `${untaggedBugs.toLocaleString()} of these mistakes have no language recorded, so the language cards add up to ${langBugsSum.toLocaleString()}.`
+                : `Language cards add up to ${langBugsSum.toLocaleString()} mistakes, ${Math.abs(untaggedBugs).toLocaleString()} more than the total.`}
+            </span>
+          )}
         </div>
       </div>
 
@@ -90,6 +123,7 @@ function LanguageSplitSection({ users }) {
 
           <div className={styles.langLegendRow}>
             <div className={styles.langLegendItems}>
+              <span className={styles.langLegendLabel}>Share of all runs:</span>
               {LANG_META.map(l => {
                 const runs = totals[l.key].runs;
                 const pct = grandRuns > 0 ? ((runs / grandRuns) * 100).toFixed(1) : '0.0';
@@ -137,15 +171,13 @@ function LanguageSplitSection({ users }) {
                 <div className={styles.langSubMetrics}>
                   <div className={styles.langSubStat}>
                     <span className={styles.langSubLabel}>Clean Runs</span>
-                    <span className={styles.langSubVal}>
-                      {st.clean.toLocaleString()} <span style={{ color: '#059669', fontSize: 11 }}>({cleanPct}%)</span>
-                    </span>
+                    <span className={styles.langSubVal}>{st.clean.toLocaleString()}</span>
+                    <span className={styles.langSubPct} style={{ color: '#059669' }}>{cleanPct}% of {l.label} runs</span>
                   </div>
                   <div className={styles.langSubStat}>
                     <span className={styles.langSubLabel}>Mistakes</span>
-                    <span className={styles.langSubVal}>
-                      {st.bugs.toLocaleString()} <span style={{ color: '#dc2626', fontSize: 11 }}>({bugSharePct}%)</span>
-                    </span>
+                    <span className={styles.langSubVal}>{st.bugs.toLocaleString()}</span>
+                    <span className={styles.langSubPct} style={{ color: '#dc2626' }}>{bugSharePct}% of all mistakes</span>
                   </div>
                 </div>
               </div>
@@ -194,13 +226,14 @@ function UserDetailDrawer({
   const displayName = (user.display_name && user.display_name.trim())
     || (user.email ? user.email.split('@')[0] : 'Coder');
   const perLang = getUserLangStats(user);
+  const xp = getUserXp(user);
   const usedTokens = user.ai_tokens_used ?? 0;
   const tokenLimit = user.token_limit ?? 15000;
   const tokenPct = Math.min(100, tokenLimit > 0 ? Math.round((usedTokens / tokenLimit) * 100) : 0);
   const totalRuns = user.total_runs ?? 0;
   const cleanRuns = user.clean_runs ?? 0;
   const cleanPct = totalRuns > 0 ? Math.min(100, Math.round((cleanRuns / totalRuns) * 100)) : 0;
-  const streakDays = getRowEffectiveStreak(user);
+  const streakDays = getAdminStreak(user);
   const lastActivity = user.last_activity_date
     ? String(user.last_activity_date).slice(0, 10)
     : 'No activity yet';
@@ -336,6 +369,42 @@ function UserDetailDrawer({
               <span className={styles.drawerStatVal}>{(user.error_counts || 0).toLocaleString()}</span>
               <span className={styles.drawerStatSub}>Tracked bugs</span>
             </div>
+          </div>
+
+          <div className={styles.drawerSection}>
+            <h4 className={styles.drawerSectionTitle}>Leaderboard XP</h4>
+            {xp.allTime === null ? (
+              <span className={styles.drawerStatSub}>XP is not available for this student right now.</span>
+            ) : (
+              <>
+                <div className={styles.xpDrawerRow}>
+                  <div className={styles.xpDrawerTile}>
+                    <span className={styles.drawerStatLabel}>All Time</span>
+                    <span className={styles.drawerStatVal}>{xp.allTime.toLocaleString()} XP</span>
+                    <span className={styles.drawerStatSub}>{cleanRuns.toLocaleString()} clean runs × 10</span>
+                  </div>
+                  <div className={styles.xpDrawerTile}>
+                    <span className={styles.drawerStatLabel}>This Week</span>
+                    <span className={styles.drawerStatVal}>{xp.week === null ? '—' : `${xp.week.toLocaleString()} XP`}</span>
+                    <span className={styles.drawerStatSub}>
+                      {xp.week === null
+                        ? 'Weekly data unavailable'
+                        : `${xp.weekClean} clean × 10 + ${xp.weekStreak}d streak × 20`}
+                    </span>
+                  </div>
+                </div>
+                {xp.byLang && (
+                  <div className={styles.xpLangRow}>
+                    {LANG_META.map(l => (
+                      <span key={l.key} className={styles.drawerMetaPill}>
+                        {l.label}: <strong>{Number(xp.byLang[l.key] || 0).toLocaleString()} XP</strong>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <span className={styles.xpNote}>Same rules as the Leaderboard. Per-language XP is all-time.</span>
+              </>
+            )}
           </div>
 
           <div className={styles.drawerSection}>
@@ -749,6 +818,8 @@ export default function AdminDashboard({ onClose }) {
   const [errorBreakdown, setErrorBreakdown] = useState([]);
   const [selectedUserId, setSelectedUserId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
 
   function addToast(message, type = 'success') {
     const id = Date.now() + Math.random();
@@ -905,6 +976,19 @@ export default function AdminDashboard({ onClose }) {
     return true;
   });
 
+  // Rank = position in the full list (sorted by runs on the server). O(1) per row.
+  const rankById = useMemo(() => new Map(users.map((u, i) => [u.id, i])), [users]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
+  const currentPage = Math.min(Math.max(1, page), totalPages);
+  const pageStart = (currentPage - 1) * pageSize;
+  const pageUsers = filteredUsers.slice(pageStart, pageStart + pageSize);
+
+  function handleSearchChange(value) {
+    setSearch(value);
+    setPage(1);
+  }
+
   return (
     <>
       <div className={styles.backdrop} onClick={onClose} />
@@ -986,7 +1070,7 @@ export default function AdminDashboard({ onClose }) {
                     <button
                       type="button"
                       className={`${styles.alertFilterBtn} ${activeQuotaFilter ? styles.alertFilterBtnActive : ''}`}
-                      onClick={() => setQuotaFilterOnly(prev => !prev)}
+                      onClick={() => { setQuotaFilterOnly(prev => !prev); setPage(1); }}
                     >
                       {activeQuotaFilter ? 'Show All Users' : 'Filter Table to 100% Quota'}
                     </button>
@@ -1008,7 +1092,7 @@ export default function AdminDashboard({ onClose }) {
                 </section>
               )}
 
-              <LanguageSplitSection users={users} />
+              <LanguageSplitSection users={users} totalMistakes={summary.totalErrors} />
 
               <section className={styles.section}>
                 <div className={styles.sectionHeader}><h3 className={styles.sectionTitle}>Top Errors Across All Users</h3><span className={styles.sectionSub}>Aggregated from all student sessions</span></div>
@@ -1046,8 +1130,8 @@ export default function AdminDashboard({ onClose }) {
                   </div>
                   <div className={styles.searchWrap}>
                     <svg className={styles.searchIcon} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
-                    <input className={styles.searchInput} placeholder="Search by email..." value={search} onChange={e => setSearch(e.target.value)} />
-                    {search && (<button className={styles.searchClear} onClick={() => setSearch('')}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg></button>)}
+                    <input className={styles.searchInput} placeholder="Search by email..." aria-label="Search users by email or name" value={search} onChange={e => handleSearchChange(e.target.value)} />
+                    {search && (<button className={styles.searchClear} aria-label="Clear search" onClick={() => handleSearchChange('')}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg></button>)}
                   </div>
                 </div>
                 <div className={styles.tableWrap}>
@@ -1060,12 +1144,14 @@ export default function AdminDashboard({ onClose }) {
                       <th className={styles.th}>Tokens Used</th>
                       <th className={styles.th}>Token Limit <span className={styles.thHint}>editable</span></th>
                       <th className={styles.th}>Bugs</th>
+                      <th className={styles.th} title="Same rules as the Leaderboard: All Time = clean runs × 10; This Week = this week's clean runs × 10 + streak × 20">XP</th>
                       <th className={styles.th}>Streak</th>
-                      <th className={styles.th}>Actions</th>
+                      <th className={`${styles.th} ${styles.stickyCol}`}>Actions</th>
                     </tr></thead>
                     <tbody>
-                      {filteredUsers.map((u) => {
-                        const globalRank = users.indexOf(u);
+                      {pageUsers.map((u) => {
+                        const globalRank = rankById.get(u.id) ?? 0;
+                        const xp = getUserXp(u);
                         const tokenPct = Math.min(100, ((u.ai_tokens_used || 0) / (u.token_limit ?? 15000)) * 100);
                         const langStats = getUserLangStats(u);
                         const isSelected = selectedUserId === u.id;
@@ -1077,7 +1163,7 @@ export default function AdminDashboard({ onClose }) {
                             title="Click to inspect student details & admin actions"
                           >
                             <td className={styles.td}><span className={styles.rank} style={{ background: globalRank === 0 ? '#fef9c3' : globalRank === 1 ? '#f1f5f9' : globalRank === 2 ? '#fef3c7' : '#f8fafc', color: globalRank === 0 ? '#92400e' : globalRank === 1 ? '#475569' : globalRank === 2 ? '#78350f' : '#94a3b8', border: globalRank < 3 ? `1.5px solid ${globalRank === 0 ? '#fde68a' : globalRank === 1 ? '#e2e8f0' : '#fcd34d'}` : '1.5px solid #e2e8f0' }}>{globalRank === 0 ? '🥇' : globalRank === 1 ? '🥈' : globalRank === 2 ? '🥉' : `#${globalRank + 1}`}</span></td>
-                            <td className={styles.td}><div className={styles.userCell}><div className={styles.userAvatar}>{(u.email || '?')[0].toUpperCase()}</div><span className={styles.userEmail}>{u.email || '—'}</span></div></td>
+                            <td className={styles.td}><div className={styles.userCell}><div className={styles.userAvatar}>{(u.email || '?')[0].toUpperCase()}</div><span className={styles.userEmail} title={u.email || ''}>{u.email || '—'}</span></div></td>
                             <td className={styles.td}>
                               {u.provider === 'google' ? (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
@@ -1133,14 +1219,20 @@ export default function AdminDashboard({ onClose }) {
                               </div>
                             </td>
                             <td className={styles.td}>
+                              <div className={styles.xpCell} title={xp.allTime === null ? 'XP unavailable' : `All Time: ${xp.allTime} XP · This Week: ${xp.week ?? '—'} XP`}>
+                                <span className={styles.xpValue}>{xp.allTime === null ? '—' : `${xp.allTime.toLocaleString()} XP`}</span>
+                                <span className={styles.xpSub}>This week: {xp.week === null ? '—' : xp.week.toLocaleString()}</span>
+                              </div>
+                            </td>
+                            <td className={styles.td}>
                               <span
                                 className={styles.streakBadge}
                                 title={u.last_activity_date ? `Last active: ${String(u.last_activity_date).slice(0, 10)}` : 'No activity yet'}
                               >
-                                🔥 {getRowEffectiveStreak(u)}
+                                🔥 {getAdminStreak(u)}
                               </span>
                             </td>
-                            <td className={styles.td} onClick={e => e.stopPropagation()}>
+                            <td className={`${styles.td} ${styles.stickyCol}`} onClick={e => e.stopPropagation()}>
                               {u.is_protected_admin ? (
                                 <span className={styles.protectedPill} title="Admin accounts cannot be deleted">
                                   Protected
@@ -1166,15 +1258,32 @@ export default function AdminDashboard({ onClose }) {
                           </tr>
                         );
                       })}
-                      {filteredUsers.length === 0 && (<tr><td colSpan={9} className={styles.emptyRow}>{search ? `No users matching "${search}"` : 'No users found.'}</td></tr>)}
+                      {filteredUsers.length === 0 && (<tr><td colSpan={10} className={styles.emptyRow}>{search ? `No users matching "${search}"` : 'No users found.'}</td></tr>)}
                     </tbody>
                   </table>
                 </div>
-                {(search || activeQuotaFilter) && (
-                  <div className={styles.searchResultCount}>
-                    Showing {filteredUsers.length} of {users.length} users
+                <div className={styles.pager}>
+                  <span className={styles.pagerInfo}>
+                    {filteredUsers.length === 0
+                      ? `Showing 0 of ${users.length.toLocaleString()} users`
+                      : `Showing ${(pageStart + 1).toLocaleString()}–${(pageStart + pageUsers.length).toLocaleString()} of ${filteredUsers.length.toLocaleString()} ${(search || activeQuotaFilter) ? `matching users (${users.length.toLocaleString()} total)` : 'users'}`}
+                  </span>
+                  <div className={styles.pagerControls}>
+                    <label className={styles.pagerSizeLabel}>
+                      Rows per page
+                      <select
+                        className={styles.pagerSelect}
+                        value={pageSize}
+                        onChange={e => { setPageSize(Number(e.target.value)); setPage(1); }}
+                      >
+                        {PAGE_SIZES.map(n => <option key={n} value={n}>{n}</option>)}
+                      </select>
+                    </label>
+                    <button type="button" className={styles.pagerBtn} onClick={() => setPage(currentPage - 1)} disabled={currentPage <= 1} aria-label="Previous page">‹ Previous</button>
+                    <span className={styles.pagerPage}>Page {currentPage} of {totalPages}</span>
+                    <button type="button" className={styles.pagerBtn} onClick={() => setPage(currentPage + 1)} disabled={currentPage >= totalPages} aria-label="Next page">Next ›</button>
                   </div>
-                )}
+                </div>
               </section>
             </>
           )}

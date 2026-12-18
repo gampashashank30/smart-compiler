@@ -36,6 +36,8 @@ const cors = require('cors');
 const { execute, checkCSyntax, isDockerReady, resetDockerCache } = require('./executor');
 const { wantsJsonResponse, validateAiJsonResponse, buildBlockedGuardContent, enforceCompileVerdict } = require('./ai-response-utils');
 const { attachWebSocketServer, checkJavaSyntax } = require('./ws-executor');
+const { computeUserXp, groupWeeklyClean } = require('./admin-xp');
+const { getISTWeekStartStr } = require('./date-utils');
 // ISSUE 7 FIX: Shared ticket store — no circular dependency
 const { WS_TICKETS } = require('./ws-tickets');
 const {
@@ -681,7 +683,11 @@ async function requireAdmin(req, res) {
 
 /**
  * Aggregates per-user, per-language bug counts from Supabase.
- * Uses fast RPC `get_admin_bug_counts_by_lang`, with paginated bug_events fallback.
+ * A bug = a bug_events row that is NOT a clean run (subtype 'Successful Run'),
+ * matching how the DB trigger computes user_stats.error_counts.
+ * Uses fast RPC `get_admin_bug_counts_by_lang_v2` (admin_bug_counts_fix_migration.sql),
+ * with a paginated bug_events fallback until that migration is applied.
+ * (The old `get_admin_bug_counts_by_lang` counted clean runs as bugs — never use it.)
  */
 async function fetchBugsByUserLang(bearerToken, apiKey) {
   const map = new Map(); // userId -> { c: 0, java: 0, python: 0 }
@@ -704,7 +710,7 @@ async function fetchBugsByUserLang(bearerToken, apiKey) {
     for (let page = 0; page < 50; page++) {
       const offset = page * RPC_PAGE_SIZE;
       const rpcRes = await fetch(
-        `${SUPABASE_URL}/rest/v1/rpc/get_admin_bug_counts_by_lang?order=user_id.asc,language.asc&limit=${RPC_PAGE_SIZE}&offset=${offset}`,
+        `${SUPABASE_URL}/rest/v1/rpc/get_admin_bug_counts_by_lang_v2?order=user_id.asc,language.asc&limit=${RPC_PAGE_SIZE}&offset=${offset}`,
         {
           method: 'POST',
           headers: {
@@ -730,12 +736,13 @@ async function fetchBugsByUserLang(bearerToken, apiKey) {
     // Fall back to direct pagination below
   }
 
-  // Fallback if get_admin_bug_counts_by_lang RPC has not been applied yet
+  // Fallback if get_admin_bug_counts_by_lang_v2 RPC has not been applied yet.
+  // Clean runs are excluded both in the query and again per row.
   const PAGE_SIZE = 1000;
   for (let page = 0; page < 50; page++) {
     const start = page * PAGE_SIZE;
     const end = start + PAGE_SIZE - 1;
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/bug_events?select=user_id,language`, {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/bug_events?select=user_id,language,subtype&subtype=neq.${encodeURIComponent('Successful Run')}&order=id.asc`, {
       headers: {
         'Authorization': `Bearer ${bearerToken}`,
         'apikey': apiKey,
@@ -746,10 +753,43 @@ async function fetchBugsByUserLang(bearerToken, apiKey) {
     if (!res?.ok) break;
     const rows = await res.json().catch(() => []);
     if (!Array.isArray(rows) || rows.length === 0) break;
-    for (const r of rows) addCount(r.user_id, r.language, 1);
+    for (const r of rows) {
+      if (r.subtype === 'Successful Run') continue;
+      addCount(r.user_id, r.language, 1);
+    }
     if (rows.length < PAGE_SIZE) break;
   }
   return map;
+}
+
+/**
+ * This IST week's user_daily_runs rows (for admin XP: weekly clean runs + streak).
+ * Failure is non-fatal: the dashboard still loads, with weekly XP shown as unavailable.
+ */
+async function fetchWeeklyDailyRuns(bearerToken, apiKey) {
+  const weekStart = getISTWeekStartStr();
+  const PAGE_SIZE = 1000;
+  const rows = [];
+  for (let page = 0; page < 50; page++) {
+    const start = page * PAGE_SIZE;
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/user_daily_runs?select=user_id,run_date,clean_runs&run_date=gte.${weekStart}&order=user_id.asc,run_date.asc,language.asc`,
+      {
+        headers: {
+          'Authorization': `Bearer ${bearerToken}`,
+          'apikey': apiKey,
+          'Range-Unit': 'items',
+          'Range': `${start}-${start + PAGE_SIZE - 1}`,
+        },
+      }
+    ).catch(() => null);
+    if (!res?.ok) return null;
+    const pageRows = await res.json().catch(() => null);
+    if (!Array.isArray(pageRows)) return null;
+    rows.push(...pageRows);
+    if (pageRows.length < PAGE_SIZE) break;
+  }
+  return rows;
 }
 
 // ── Admin analytics endpoint ───────────────────────────────────────────────
@@ -798,10 +838,13 @@ app.get('/api/admin/analytics', adminLimiter, async (req, res) => {
       }
     })();
 
-    const [, bugsByUser] = await Promise.all([
+    const [, bugsByUser, weeklyDailyRows] = await Promise.all([
       fetchUsersPromise,
       fetchBugsByUserLang(bearerToken, apiKey),
+      fetchWeeklyDailyRuns(bearerToken, apiKey),
     ]);
+    const weeklyByUser = weeklyDailyRows ? groupWeeklyClean(weeklyDailyRows) : null;
+    const now = new Date();
 
     const rows = rawRows.map(r => {
       const stats = Array.isArray(r.user_stats) ? r.user_stats[0] : r.user_stats;
@@ -814,6 +857,12 @@ app.get('/api/admin/analytics', adminLimiter, async (req, res) => {
         ...userRest,
         ...(stats || {}),
         bugs_by_lang: aggregatedBugs || fallbackErrMap || { c: 0, java: 0, python: 0 },
+        xp: (() => {
+          const xp = computeUserXp(stats || {}, weeklyByUser ? weeklyByUser.get(r.id) : undefined, now);
+          // Weekly XP needs user_daily_runs; if that read failed, don't show a wrong 0.
+          if (!weeklyByUser) { xp.week = null; xp.week_clean_runs = null; xp.week_streak = null; }
+          return xp;
+        })(),
         is_protected_admin: Boolean(r.email && ADMIN_EMAILS.includes(r.email.toLowerCase())),
       };
     });
