@@ -34,8 +34,8 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const cors = require('cors');
 const { execute, checkCSyntax, isDockerReady, resetDockerCache } = require('./executor');
-const { wantsJsonResponse, validateAiJsonResponse, buildBlockedGuardContent, enforceCompileVerdict } = require('./ai-response-utils');
-const { attachWebSocketServer, checkJavaSyntax } = require('./ws-executor');
+const { wantsJsonResponse, validateAiJsonResponse, buildBlockedGuardContent, enforceCompileVerdict, enforcePythonRunVerdict } = require('./ai-response-utils');
+const { attachWebSocketServer, checkJavaSyntax, checkPythonSyntax } = require('./ws-executor');
 const { computeUserXp, groupWeeklyClean } = require('./admin-xp');
 const { getISTWeekStartStr } = require('./date-utils');
 // ISSUE 7 FIX: Shared ticket store — no circular dependency
@@ -461,7 +461,18 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
   const analyzeLang = analysisMeta?.language;
   let compileCheck = null;
   let compilerName = '';
-  if (isAnalyzeMode && (analyzeLang === 'c' || analyzeLang === 'java') && typeof userMessage === 'string') {
+  // Python: the student's last real run of this exact code (sent by the client from run history).
+  // Only an exception class name and a line number are accepted, never free text.
+  let pythonRun = null;
+  if (isAnalyzeMode && analyzeLang === 'python' && analysisMeta?.lastRun && typeof analysisMeta.lastRun === 'object') {
+    const { exception, line, ok } = analysisMeta.lastRun;
+    if (typeof exception === 'string' && /^[A-Z][A-Za-z0-9_]{0,39}$/.test(exception)) {
+      pythonRun = { exception, line: Number.isInteger(line) && line > 0 && line < 100000 ? line : null };
+    } else if (ok === true) {
+      pythonRun = { ok: true };
+    }
+  }
+  if (isAnalyzeMode && (analyzeLang === 'c' || analyzeLang === 'java' || analyzeLang === 'python') && typeof userMessage === 'string') {
     const rawCode = userMessage
       .replace(/^Code:\r?\n/, '')
       .split(/\r?\n/)
@@ -470,14 +481,21 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
     if (analyzeLang === 'c') {
       compilerName = 'GCC';
       compileCheck = await checkCSyntax(rawCode).catch(() => ({ checked: false }));
-    } else {
+    } else if (analyzeLang === 'java') {
       compilerName = 'javac';
       compileCheck = await checkJavaSyntax(rawCode).catch(() => ({ checked: false }));
+    } else {
+      compilerName = 'Python';
+      compileCheck = await checkPythonSyntax(rawCode).catch(() => ({ checked: false }));
     }
     if (compileCheck.checked) {
       effectiveUserMessage += compileCheck.hasErrors && compileCheck.errors
-        ? `\n[${compilerName} syntax errors:\n${compileCheck.errors}]`
-        : `\n[${compilerName}: 0 syntax errors]`;
+        ? `\n[${compilerName} syntax errors:\n${compileCheck.errors}]${analyzeLang === 'python' ? '\n[Also report any logical bugs.]' : ''}`
+        : analyzeLang === 'python'
+          ? `\n[Python: 0 syntax errors${pythonRun?.exception ? `; last run raised ${pythonRun.exception}${pythonRun.line ? ` on line ${pythonRun.line}` : ''}` : pythonRun?.ok ? '; last run: no exception' : ''}]`
+          : `\n[${compilerName}: 0 syntax errors]`;
+    } else if (pythonRun?.exception) {
+      effectiveUserMessage += `\n[Python: last run raised ${pythonRun.exception}${pythonRun.line ? ` on line ${pythonRun.line}` : ''}]`;
     }
   }
 
@@ -612,9 +630,12 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
             error: 'Could not check this right now. Please try again.',
           });
         }
-        const content = isAnalyzeMode && compileCheck
+        let content = isAnalyzeMode && compileCheck
           ? enforceCompileVerdict(validated.normalizedJson, compileCheck, compilerName)
           : validated.normalizedJson;
+        if (isAnalyzeMode && analyzeLang === 'python') {
+          content = enforcePythonRunVerdict(content, pythonRun, compileCheck);
+        }
         return res.json({
           content,
           usage: data.usage ?? { total_tokens: 0 }

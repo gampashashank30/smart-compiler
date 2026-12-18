@@ -476,6 +476,48 @@ async function checkJavaSyntax(code) {
   }
 }
 
+/**
+ * Syntax-only check for Python AI analysis: compile() parses the code but never runs it.
+ * Returns the same shape as checkJavaSyntax: { checked, hasErrors, errors: "L<n>: msg", errorList }.
+ */
+const PY_SYNTAX_SCRIPT = [
+  'import sys',
+  'src = sys.stdin.buffer.read().decode("utf-8", "replace")',
+  'try:',
+  '    compile(src, "main.py", "exec", dont_inherit=True)',
+  'except SyntaxError as e:',
+  '    print("ERR|%s|%s|%s" % (type(e).__name__, e.lineno or 0, (e.msg or "").replace("\\n", " ")))',
+].join('\n');
+
+async function checkPythonSyntax(code) {
+  const none = { checked: false, hasErrors: false, errors: '', errorList: [] };
+  if (typeof code !== 'string' || !code.trim()) return none;
+  if (!(await isLocalPythonReady())) return none;
+
+  let out = '';
+  let exitCode = 1;
+  let timedOut = false;
+  await new Promise((resolve) => {
+    const proc = spawn(_pythonBin, ['-I', '-S', '-c', PY_SYNTAX_SCRIPT], {
+      stdio: ['pipe', 'pipe', 'ignore'],
+      env: getCleanEnv(),
+    });
+    proc.stdout.on('data', d => { if (out.length < 4096) out += d.toString(); });
+    const t = setTimeout(() => { timedOut = true; proc.kill('SIGKILL'); resolve(); }, 5000);
+    proc.on('close', (c) => { clearTimeout(t); exitCode = c ?? 1; resolve(); });
+    proc.on('error', () => { clearTimeout(t); resolve(); });
+    proc.stdin.on('error', () => { /* process ended early */ });
+    proc.stdin.end(code, 'utf8');
+  });
+  if (timedOut || exitCode !== 0) return none;
+
+  const m = out.match(/^ERR\|(\w+)\|(\d+)\|(.*)$/m);
+  if (!m) return { checked: true, hasErrors: false, errors: '', errorList: [] };
+  const line = Number(m[2]) || 1;
+  const message = `${m[1]}: ${m[3].trim()}`.slice(0, 200);
+  return { checked: true, hasErrors: true, errors: `L${line}: ${message}`, errorList: [{ line, message }] };
+}
+
 // ── Windows path → Docker mount path ─────────────────────────────────────────
 function toDockerPath(p) {
   return p.replace(/\\/g, '/').replace(/^([A-Z]):/, (_, d) => `//${d.toLowerCase()}`);
@@ -1449,4 +1491,4 @@ async function runWithWandbox(code, stdin, send, language = 'c', onDone = null) 
   }
 }
 
-module.exports = { attachWebSocketServer, resetDockerCache, checkDangerousCodeForLanguage, checkJavaSyntax };
+module.exports = { attachWebSocketServer, resetDockerCache, checkDangerousCodeForLanguage, checkJavaSyntax, checkPythonSyntax };

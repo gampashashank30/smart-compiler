@@ -11,7 +11,7 @@ export const CHAT_CODING_ONLY_REFUSAL =
   'I can only answer coding and programming questions (concepts, syntax, debugging, and algorithms). Please ask a coding-related question!';
 
 const CODE_REF_RE =
-  /\b(my\s+code|this\s+code|above\s+code|the\s+code|my\s+program|this\s+program|my\s+solution|this\s+solution|explain\s+this|fix\s+this|what\s+does\s+this\s+do|in\s+this\s+file|line\s*\d+|this\s+line|that\s+line|my\s+output|this\s+output|my\s+error|this\s+error|why\s+(?:is|does|am\s+i|doesn't|won't|didn't)\s+(?:it|my|this)|what(?:'s|\s+is)\s+wrong\s+(?:here|with\s+(?:my|this))|not\s+working)\b/i;
+  /\b((?:my|this|that|the|above|current|editor)\s+(?:current\s+|whole\s+|full\s+|new\s+|updated\s+|editor\s+)?(?:code|program|solution|function|loop|output)|explain\s+(?:my|it)|i\s+(?:changed|updated|edited|modified)|explain\s+this|fix\s+this|what\s+does\s+this\s+do|in\s+this\s+file|line\s*\d+|this\s+line|that\s+line|my\s+output|this\s+output|my\s+error|this\s+error|why\s+(?:is|does|am\s+i|doesn't|won't|didn't)\s+(?:it|my|this)|what(?:'s|\s+is)\s+wrong\s+(?:here|with\s+(?:my|this))|not\s+working)\b/i;
 
 const SHORT_FOLLOWUP_RE =
   /^(?:why|how\s+come|what\s+about\s+that|which\s+line|where|explain\s+more|meaning\s*\??)\b/i;
@@ -45,10 +45,11 @@ export function buildChatSystemPrompt(language = 'C') {
  * @param {Array<{role: string, content: string}>} [recentMessages]
  * @returns {boolean}
  */
-export function questionNeedsEditorCode(question, recentMessages = []) {
+export function questionNeedsEditorCode(question, recentMessages = [], code = '') {
   const q = typeof question === 'string' ? question.trim() : '';
   if (!q) return false;
   if (CODE_REF_RE.test(q)) return true;
+  if (mentionsCodeIdentifier(q, code)) return true;
 
   if (q.split(/\s+/).length <= 6 && SHORT_FOLLOWUP_RE.test(q) && Array.isArray(recentMessages) && recentMessages.length > 0) {
     const lastMsg = recentMessages[recentMessages.length - 1];
@@ -57,6 +58,22 @@ export function questionNeedsEditorCode(question, recentMessages = []) {
     }
   }
   return false;
+}
+
+/**
+ * True when the question names a distinctive identifier from the code (e.g. "totalScore", "max_val"):
+ * camelCase, snake_case or containing a digit, so plain English words never match.
+ * @param {string} question
+ * @param {string} code
+ * @returns {boolean}
+ */
+function mentionsCodeIdentifier(question, code) {
+  if (typeof code !== 'string' || !code) return false;
+  const words = question.match(/\b[A-Za-z_][A-Za-z0-9_]{2,}\b/g) || [];
+  return words.some(w =>
+    /[a-z][A-Z]|_|\d/.test(w) &&
+    new RegExp(`\\b${w}\\b`).test(code)
+  );
 }
 
 /**
@@ -86,7 +103,7 @@ export function buildBoundedChatMessages({ question, code = '', chatMessages = [
         .map(m => ({ role: m.role, content: m.content }))
     : [];
 
-  const needsCode = Boolean(trimmedCode) && questionNeedsEditorCode(question, recentPrior);
+  const needsCode = Boolean(trimmedCode) && questionNeedsEditorCode(question, recentPrior, trimmedCode);
   let userContent = `Student question: ${question}`;
   if (needsCode) {
     const safeCode = trimmedCode.length > CHAT_MAX_CODE_CHARS

@@ -90,6 +90,12 @@ function validateAiJsonResponse(raw, systemPrompt = '') {
   const direct = tryAccept(text);
   if (direct) return { ok: true, normalizedJson: direct };
 
+  // 2b. Common model typo: an array of objects closed as "]}" instead of "}]".
+  if (expectArray && /^\[\s*\{/.test(text) && /\]\s*\}\s*$/.test(text)) {
+    const repaired = tryAccept(text.replace(/\]\s*\}\s*$/, '}]'));
+    if (repaired) return { ok: true, normalizedJson: repaired };
+  }
+
   // 3. Extract outer [...] if array expected, or {...} if object expected
   if (expectArray) {
     const firstBracket = text.indexOf('[');
@@ -144,6 +150,12 @@ function buildBlockedGuardContent(systemPrompt = '') {
 function friendlyCompilerMessage(msg, compiler) {
   const m = String(msg || '').trim();
   const rules = [
+    [/expected an indented block/i, 'The line after a ":" must be indented (for example 4 spaces).'],
+    [/unexpected indent/i, 'This line is indented more than the lines around it.'],
+    [/unindent does not match|inconsistent use of tabs/i, 'This line\'s indentation does not line up with the lines above.'],
+    [/expected ':'/i, 'A colon : is missing at the end of this line (after if/for/while/def/class).'],
+    [/was never closed|unmatched '[)\]}]'|closing parenthesis/i, 'A bracket ( [ { is opened but not closed correctly.'],
+    [/unterminated (?:triple-quoted )?string literal|EOL while scanning/i, 'A string is missing its closing quote.'],
     [/reached end of file while parsing|expected declaration or statement at end of input/i,
       'A closing brace } is missing, so the class or method is never closed.'],
     [/';' expected|expected ';'/i, 'A semicolon ; is missing at the end of a statement.'],
@@ -207,7 +219,81 @@ function enforceCompileVerdict(normalizedJson, check, compiler = 'compiler') {
   return JSON.stringify(wrapped ? { ...parsed, issues: merged } : merged);
 }
 
+const PY_EXCEPTION_TEXT = {
+  IndexError: 'A list index is outside the list (valid indexes are 0 to len-1).',
+  KeyError: 'The dictionary does not have this key.',
+  TypeError: 'An operation is used with the wrong type of value or wrong number of arguments.',
+  ValueError: 'A value has the right type but cannot be used here (for example int("abc")).',
+  AttributeError: 'This object does not have that attribute or method.',
+  NameError: 'A name is used before it is defined (check spelling).',
+  ZeroDivisionError: 'The program divides by zero.',
+  RecursionError: 'The recursion never reaches its base case.',
+};
+
+const EXC_NAME_RE = /\b([A-Z]\w*(?:Error|Exception))\b/;
+const issueText = (i) => `${i.hint || ''} ${i.description || ''} ${i.fix || ''}`;
+
+/**
+ * Python labels from ground truth (no extra AI tokens):
+ *  - run.exception: the program really raised it, so one issue must be "runtime".
+ *  - compile check clean: nothing can be "syntax" (Python has no later compile step),
+ *    so "syntax" becomes "runtime" when it names an exception, else "logical".
+ *
+ * @param {string} normalizedJson
+ * @param {{exception?:string, line?:number}|null} run   last real run of this exact code
+ * @param {{checked?:boolean, hasErrors?:boolean}|null} check  Python syntax check
+ * @returns {string}
+ */
+function enforcePythonRunVerdict(normalizedJson, run, check) {
+  const compileClean = Boolean(check && check.checked && !check.hasErrors);
+  const exception = run && typeof run.exception === 'string' ? run.exception : null;
+  if (!compileClean && !exception) return normalizedJson;
+  if (check && check.hasErrors) return normalizedJson; // syntax errors win; enforceCompileVerdict handles them
+
+  let parsed;
+  try { parsed = JSON.parse(normalizedJson); } catch { return normalizedJson; }
+  const wrapped = !Array.isArray(parsed) && parsed && Array.isArray(parsed.issues);
+  let issues = Array.isArray(parsed) ? parsed : wrapped ? parsed.issues : [parsed];
+  issues = issues.filter(i => i && typeof i === 'object').map(i => ({ ...i }));
+  let changed = false;
+
+  if (exception && !issues.some(i => String(i.type).toLowerCase() === 'runtime')) {
+    const real = issues.filter(i => String(i.type).toLowerCase() !== 'clean');
+    const target = real.find(i => issueText(i).includes(exception))
+      || real.find(i => Number(i.line) === run.line)
+      || real.find(i => String(i.type).toLowerCase() === 'syntax');
+    if (target) {
+      target.type = 'runtime';
+    } else {
+      const text = PY_EXCEPTION_TEXT[exception] || `The program stops with ${exception}.`;
+      issues = [{
+        type: 'runtime',
+        hint: `Your last run stopped with ${exception}${run.line ? ` on line ${run.line}` : ''}.`,
+        line: run.line || null,
+        description: text,
+        fix: text,
+        corrected_code_snippet: '',
+      }, ...real];
+    }
+    changed = true;
+  }
+
+  if (compileClean) {
+    for (const i of issues) {
+      if (String(i.type).toLowerCase() !== 'syntax') continue;
+      const named = issueText(i).match(EXC_NAME_RE);
+      i.type = named && !/^(Syntax|Indentation|Tab)Error$/.test(named[1]) ? 'runtime' : 'logical';
+      changed = true;
+    }
+  }
+
+  if (!changed) return normalizedJson;
+  const merged = issues.map((i, idx) => ({ ...i, id: String(i.type) === 'clean' ? 0 : idx + 1 }));
+  return JSON.stringify(wrapped ? { ...parsed, issues: merged } : merged);
+}
+
 module.exports = {
+  enforcePythonRunVerdict,
   enforceCompileVerdict,
   wantsJsonResponse,
   validateAiJsonResponse,

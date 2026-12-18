@@ -16,6 +16,8 @@ import {
 } from '../aiChatUtils.js';
 import { analyticsStore } from '../analytics.js';
 import { findUnbalancedBracket } from '../braceMatch.js';
+import { compilationHistoryStore } from '../compilationHistory.js';
+import { lastPythonRunFor } from '../pythonRunResult.js';
 import styles from './AIExplanationTab.module.css';
 
 /**
@@ -449,7 +451,14 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
         : ANALYSIS_SYSTEM_PROMPT_C;
       const raw = await callClaude(sysPrompt, 'Code:\n' + numberedCode, {
         model: selectedModel,
-        analysisMeta: { mode: 'analyze', language: selectedLanguage },
+        analysisMeta: {
+          mode: 'analyze',
+          language: selectedLanguage,
+          // Real exception from the student's last Run of this exact code, so labels match reality.
+          ...(selectedLanguage === 'python'
+            ? { lastRun: lastPythonRunFor(code, compilationHistoryStore.getAll('python')) }
+            : {}),
+        },
       });
       if (requestId !== analysisRequestIdRef.current) return;
 
