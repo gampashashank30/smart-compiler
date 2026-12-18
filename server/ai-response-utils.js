@@ -138,7 +138,77 @@ function buildBlockedGuardContent(systemPrompt = '') {
   });
 }
 
+/**
+ * Turn a raw compiler message into one short, beginner-friendly sentence.
+ */
+function friendlyCompilerMessage(msg, compiler) {
+  const m = String(msg || '').trim();
+  const rules = [
+    [/reached end of file while parsing|expected declaration or statement at end of input/i,
+      'A closing brace } is missing, so the class or method is never closed.'],
+    [/';' expected|expected ';'/i, 'A semicolon ; is missing at the end of a statement.'],
+    [/'\)' expected|expected '\)'/i, 'A closing parenthesis ) is missing.'],
+    [/class, interface, enum, or record expected|extraneous closing brace/i,
+      'There is an extra or misplaced closing brace }.'],
+    [/unclosed string literal|missing terminating " character/i, 'A string is missing its closing quote ".'],
+    [/cannot find symbol|undeclared/i, 'A name is used that was never declared (check spelling and declarations).'],
+    [/might not have been initialized/i, 'A variable is used before it is given a value.'],
+    [/incompatible types/i, 'A value of the wrong type is being assigned or returned.'],
+    [/unreported exception/i, 'A checked exception must be caught with try/catch or declared with throws.'],
+    [/missing return statement/i, 'The method can finish without returning a value.'],
+  ];
+  for (const [re, text] of rules) if (re.test(m)) return text;
+  return `The ${compiler} compiler reports: ${m}`;
+}
+
+/**
+ * Make the compiler the ground truth for AI analysis results.
+ * When the compiler found errors but the model reported no "syntax" issue
+ * (e.g. "Looks good" on code with a missing brace), replace the "clean" verdict
+ * with the compiler's real errors. Model-found runtime/logical issues are kept.
+ *
+ * @param {string} normalizedJson  validated model output (array or {issues:[...]})
+ * @param {{checked?:boolean, hasErrors?:boolean, errors?:string}} check
+ *        errors is "L<line>: <message>" per line
+ * @param {string} compiler        'javac' | 'GCC' (for wording)
+ * @returns {string} JSON string (unchanged when no correction is needed)
+ */
+function enforceCompileVerdict(normalizedJson, check, compiler = 'compiler') {
+  if (!check || !check.checked || !check.hasErrors || !check.errors) return normalizedJson;
+
+  let parsed;
+  try { parsed = JSON.parse(normalizedJson); } catch { return normalizedJson; }
+  const wrapped = !Array.isArray(parsed) && parsed && Array.isArray(parsed.issues);
+  let issues = Array.isArray(parsed) ? parsed : wrapped ? parsed.issues : [parsed];
+  issues = issues.filter(i => i && typeof i === 'object');
+
+  if (issues.some(i => String(i.type).toLowerCase() === 'syntax')) return normalizedJson;
+
+  const compileIssues = [];
+  for (const line of String(check.errors).split('\n')) {
+    const lm = line.match(/^L(\d+):\s*(.+)$/);
+    if (!lm) continue;
+    const text = friendlyCompilerMessage(lm[2], compiler);
+    if (compileIssues.some(c => c.line === Number(lm[1]) && c.description === text)) continue;
+    compileIssues.push({
+      type: 'syntax',
+      hint: 'The code does not compile yet. Fix this first, then run it again.',
+      line: Number(lm[1]),
+      description: text,
+      fix: text,
+      corrected_code_snippet: '',
+    });
+    if (compileIssues.length >= 3) break;
+  }
+  if (compileIssues.length === 0) return normalizedJson;
+
+  const kept = issues.filter(i => String(i.type).toLowerCase() !== 'clean');
+  const merged = [...compileIssues, ...kept].map((i, idx) => ({ ...i, id: idx + 1 }));
+  return JSON.stringify(wrapped ? { ...parsed, issues: merged } : merged);
+}
+
 module.exports = {
+  enforceCompileVerdict,
   wantsJsonResponse,
   validateAiJsonResponse,
   buildBlockedGuardContent,

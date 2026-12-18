@@ -149,3 +149,38 @@ export function offsetToRowCol(text, offset, tabSize = 4) {
   }
   return { row, visualCol };
 }
+
+/**
+ * Find the first unbalanced bracket in the whole program (ignoring strings,
+ * char literals and comments). Used as a deterministic safety net so the AI
+ * can never call code with a missing/extra brace "clean".
+ *
+ * @returns {null | { kind: 'missing-close' | 'extra-close' | 'mismatch',
+ *                    char: string, line: number }}  line is 1-based
+ */
+export function findUnbalancedBracket(text, lang = 'c') {
+  if (typeof text !== 'string' || !text) return null;
+  const mask = computeCodeMask(text, lang);
+  const lineAt = (idx) => {
+    let line = 1;
+    for (let k = 0; k < idx; k++) if (text.charCodeAt(k) === 10) line++;
+    return line;
+  };
+  const stack = [];
+  for (let i = 0; i < text.length; i++) {
+    if (!mask[i]) continue;
+    const c = text[i];
+    if (OPEN.has(c)) {
+      stack.push(i);
+    } else if (CLOSE.has(c)) {
+      if (stack.length === 0) return { kind: 'extra-close', char: c, line: lineAt(i) };
+      const top = stack.pop();
+      if (text[top] !== CLOSE_TO_OPEN[c]) return { kind: 'mismatch', char: c, line: lineAt(i) };
+    }
+  }
+  if (stack.length > 0) {
+    const top = stack[stack.length - 1];
+    return { kind: 'missing-close', char: PAIRS[text[top]], line: lineAt(top) };
+  }
+  return null;
+}

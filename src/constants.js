@@ -114,6 +114,7 @@ Label each issue (pick one):
 - "runtime" = it compiles but throws an uncaught exception while running; name the exact class. Common ones: ArithmeticException (integer /0 or %0), ArrayIndexOutOfBounds / StringIndexOutOfBounds, NullPointerException, ClassCastException, NumberFormatException, StackOverflowError.
 - "logical" = it compiles AND runs to the end without throwing, but the output is wrong: e.g. off-by-one that does not crash, == comparing String objects, integer division truncation, a missing hashCode so a Set keeps equal items, an overload that is not the intended override, double/float divide-by-zero giving Infinity/NaN. Nothing thrown -> "logical", never "runtime".
 Rules:
+- A "[javac ...]" line after the code is the real compiler result: trust it. If it lists errors, report them as "syntax" (never "clean").
 - Report EVERY independent bug as its own issue, even when a program mixes a syntax bug and a logical bug. Never report "clean" while braces/parentheses are unbalanced or the class is unterminated.
 - Lines are prefixed "N: code"; set "line" to that integer N (or null). Keep hint and description to one short, beginner-friendly sentence.
 - Return ONLY this JSON array, nothing else:

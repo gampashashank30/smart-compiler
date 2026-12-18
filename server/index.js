@@ -34,8 +34,8 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const cors = require('cors');
 const { execute, checkCSyntax, isDockerReady, resetDockerCache } = require('./executor');
-const { wantsJsonResponse, validateAiJsonResponse, buildBlockedGuardContent } = require('./ai-response-utils');
-const { attachWebSocketServer } = require('./ws-executor');
+const { wantsJsonResponse, validateAiJsonResponse, buildBlockedGuardContent, enforceCompileVerdict } = require('./ai-response-utils');
+const { attachWebSocketServer, checkJavaSyntax } = require('./ws-executor');
 // ISSUE 7 FIX: Shared ticket store — no circular dependency
 const { WS_TICKETS } = require('./ws-tickets');
 const {
@@ -451,21 +451,31 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
     targetModel = DEFAULT_MODEL;
   }
 
-  // Optional C syntax pre-check via local GCC (ground-truth compilation check, minimal tokens)
+  // Compile pre-check (ground truth) for C (gcc) and Java (javac): the result is passed
+  // to the model as a hint AND enforced on its answer, so broken code is never "clean".
   let effectiveUserMessage = userMessage || '';
   const isAnalyzeMode = analysisMeta?.mode === 'analyze';
   const isChatMode = analysisMeta?.mode === 'chat';
-  if (isAnalyzeMode && analysisMeta?.language === 'c' && typeof userMessage === 'string') {
+  const analyzeLang = analysisMeta?.language;
+  let compileCheck = null;
+  let compilerName = '';
+  if (isAnalyzeMode && (analyzeLang === 'c' || analyzeLang === 'java') && typeof userMessage === 'string') {
     const rawCode = userMessage
       .replace(/^Code:\r?\n/, '')
       .split(/\r?\n/)
       .map(line => line.replace(/^\d+:\s?/, ''))
       .join('\n');
-    const gccCheck = await checkCSyntax(rawCode).catch(() => ({ checked: false }));
-    if (gccCheck.checked) {
-      effectiveUserMessage += gccCheck.hasErrors && gccCheck.errors
-        ? `\n[GCC syntax errors:\n${gccCheck.errors}]`
-        : '\n[GCC: 0 syntax errors]';
+    if (analyzeLang === 'c') {
+      compilerName = 'GCC';
+      compileCheck = await checkCSyntax(rawCode).catch(() => ({ checked: false }));
+    } else {
+      compilerName = 'javac';
+      compileCheck = await checkJavaSyntax(rawCode).catch(() => ({ checked: false }));
+    }
+    if (compileCheck.checked) {
+      effectiveUserMessage += compileCheck.hasErrors && compileCheck.errors
+        ? `\n[${compilerName} syntax errors:\n${compileCheck.errors}]`
+        : `\n[${compilerName}: 0 syntax errors]`;
     }
   }
 
@@ -600,8 +610,11 @@ app.post('/api/ai', aiLimiter, async (req, res) => {
             error: 'Could not check this right now. Please try again.',
           });
         }
+        const content = isAnalyzeMode && compileCheck
+          ? enforceCompileVerdict(validated.normalizedJson, compileCheck, compilerName)
+          : validated.normalizedJson;
         return res.json({
-          content: validated.normalizedJson,
+          content,
           usage: data.usage ?? { total_tokens: 0 }
         });
       }

@@ -15,7 +15,36 @@ import {
   isClearlyNonCodingQuestion,
 } from '../aiChatUtils.js';
 import { analyticsStore } from '../analytics.js';
+import { findUnbalancedBracket } from '../braceMatch.js';
 import styles from './AIExplanationTab.module.css';
+
+/**
+ * Safety net: if the program has an unbalanced bracket but the AI found no
+ * syntax issue (e.g. "Looks good" with a missing closing brace), replace the
+ * clean verdict with a syntax issue. Works even when no compiler is available.
+ */
+function enforceBracketBalance(issues, code, language) {
+  if (!Array.isArray(issues) || issues.some(i => String(i?.type).toLowerCase() === 'syntax')) return issues;
+  const bad = findUnbalancedBracket(code, language);
+  if (!bad) return issues;
+  const description = bad.kind === 'missing-close'
+    ? `A closing ${bad.char} is missing, so a block opened on line ${bad.line} is never closed.`
+    : bad.kind === 'extra-close'
+      ? `There is an extra closing ${bad.char} on line ${bad.line} with no matching opening bracket.`
+      : `The closing ${bad.char} on line ${bad.line} does not match the bracket it is closing.`;
+  const syntaxIssue = {
+    type: 'syntax',
+    hint: 'The code does not compile yet. Fix this first, then run it again.',
+    line: bad.line,
+    description,
+    fix: bad.kind === 'missing-close'
+      ? `Add the missing ${bad.char} where the block should end.`
+      : `Remove or correct the ${bad.char} on line ${bad.line}.`,
+    corrected_code_snippet: '',
+  };
+  const kept = issues.filter(i => String(i?.type).toLowerCase() !== 'clean');
+  return [syntaxIssue, ...kept].map((i, idx) => ({ ...i, id: idx + 1 }));
+}
 
 /* ── SVG Icons ────────────────────────────────────────────── */
 function IconLightbulb() {
@@ -466,6 +495,7 @@ export default function AIExplanationTab({ code, onApplyFix, selectedLanguage = 
                     fix: '', corrected_code_snippet: '' }];
       }
 
+      parsed = enforceBracketBalance(parsed, code, selectedLanguage);
       setIssues(parsed);
       // Remember which code these results describe, so later edits can be
       // flagged as making the analysis outdated.

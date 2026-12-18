@@ -411,6 +411,71 @@ async function isLocalJavaReady() {
   return false;
 }
 
+/**
+ * Compile-only check for AI analysis (ground truth, like gcc -fsyntax-only for C).
+ * Runs javac with annotation processing disabled, so no student code executes.
+ *
+ * @returns {Promise<{checked: boolean, hasErrors: boolean, errors: string,
+ *                    errorList: {line: number|null, message: string}[]}>}
+ *   checked=false when javac is unavailable or timed out (caller falls back to AI only).
+ */
+async function checkJavaSyntax(code) {
+  const none = { checked: false, hasErrors: false, errors: '', errorList: [] };
+  if (typeof code !== 'string' || !code.trim()) return none;
+  if (!(await isLocalJavaReady())) return none;
+
+  // javac requires the file name to match the public top-level class.
+  const m = code.match(/\bpublic\s+(?:(?:final|abstract|sealed|strictfp)\s+)*(?:class|interface|enum|record)\s+([A-Za-z_$][\w$]*)/);
+  const className = m ? m[1] : 'Main';
+
+  const baseTmp = process.env.COMPILER_TMP_DIR || (process.platform === 'win32' ? os.tmpdir() : '/data/compiler-tmp');
+  const tmpDir  = path.join(baseTmp, `sc-javasyntax-${uuidv4()}`);
+  const outDir  = path.join(tmpDir, 'out');
+  const srcFile = path.join(tmpDir, `${className}.java`);
+
+  try {
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(srcFile, code, 'utf8');
+
+    let diag = '';
+    let exitCode = 1;
+    let timedOut = false;
+    await new Promise((resolve) => {
+      const proc = spawn(
+        _javacBin,
+        ['-proc:none', '-Xlint:none', '-Xmaxerrs', '5', '-encoding', 'UTF-8', '-d', outDir, srcFile],
+        { cwd: tmpDir, stdio: ['ignore', 'pipe', 'pipe'], env: getCleanEnv() }
+      );
+      proc.stdout.on('data', d => { if (diag.length < 8192) diag += d.toString(); });
+      proc.stderr.on('data', d => { if (diag.length < 8192) diag += d.toString(); });
+      const t = setTimeout(() => { timedOut = true; proc.kill('SIGKILL'); resolve(); }, 10000);
+      proc.on('close', (c) => { clearTimeout(t); exitCode = c ?? 1; resolve(); });
+      proc.on('error', () => { clearTimeout(t); resolve(); });
+    });
+
+    if (timedOut) return none;
+    if (exitCode === 0) return { checked: true, hasErrors: false, errors: '', errorList: [] };
+
+    // "Main.java:5: error: reached end of file while parsing"
+    const errorList = [];
+    for (const raw of diag.split(/\r?\n/)) {
+      const em = raw.match(/\.java:(\d+):\s*error:\s*(.+)$/);
+      if (em) errorList.push({ line: Number(em[1]), message: em[2].trim() });
+      if (errorList.length >= 5) break;
+    }
+    if (errorList.length === 0) {
+      // javac failed but printed nothing parseable (e.g. bad flags) — don't guess.
+      return none;
+    }
+    const errors = errorList.map(e => `L${e.line}: ${e.message}`).join('\n').slice(0, 400);
+    return { checked: true, hasErrors: true, errors, errorList };
+  } catch {
+    return none;
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+
 // ── Windows path → Docker mount path ─────────────────────────────────────────
 function toDockerPath(p) {
   return p.replace(/\\/g, '/').replace(/^([A-Z]):/, (_, d) => `//${d.toLowerCase()}`);
@@ -1384,4 +1449,4 @@ async function runWithWandbox(code, stdin, send, language = 'c', onDone = null) 
   }
 }
 
-module.exports = { attachWebSocketServer, resetDockerCache, checkDangerousCodeForLanguage };
+module.exports = { attachWebSocketServer, resetDockerCache, checkDangerousCodeForLanguage, checkJavaSyntax };
