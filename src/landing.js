@@ -1,4 +1,4 @@
-﻿/* ── XSS safety note ──────────────────────────────────────────────────────────
+/* ── XSS safety note ──────────────────────────────────────────────────────────
    All innerHTML assignments in this file use ONLY hardcoded static HTML literals
    produced at build-time. No user-supplied input is interpolated here.
    The heroGutter builder uses createElement/textContent exclusively.
@@ -136,18 +136,6 @@ function initGsap() {
     }
   });
 
-  /* ── Product Flow Step-by-Step Scroll Trigger ── */
-  document.querySelectorAll('.flow-step-card').forEach((card) => {
-    const step = card.getAttribute('data-step');
-    ScrollTrigger.create({
-      trigger: card,
-      start: 'top 60%',
-      end: 'bottom 40%',
-      onEnter: () => activateStep(step, card),
-      onEnterBack: () => activateStep(step, card)
-    });
-  });
-
   /* ── Donut chart animation on scroll ── */
   const donutData = { logical: 0, syntax: 0, runtime: 0, other: 0 };
   ScrollTrigger.create({
@@ -197,7 +185,7 @@ function initGsap() {
 }
 
 function init3DTilt() {
-  document.querySelectorAll('.flow-step-card, .mistake-card').forEach(card => {
+  document.querySelectorAll('.mistake-card').forEach(card => {
     card.style.transformStyle = 'preserve-3d';
     card.style.perspective = '1000px';
 

@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import styles from './Header.module.css';
-import { BookOpen, Presentation, BarChart2, Clock, Bug, X, Menu, User, ChevronDown, Trophy } from 'lucide-react';
+import { BookOpen, Presentation, BarChart2, Clock, Bug, X, Menu, User, ChevronDown, Trophy, MessageCircle } from 'lucide-react';
 import { LANGUAGE_META } from '../constants.js';
 
 /**
@@ -29,6 +29,10 @@ export default function Header({
   isAdmin = false,
   onLeaderboardToggle,
   leaderboardOpen = false,
+  showSupportChat = false,
+  onSupportChatToggle,
+  supportChatOpen = false,
+  supportUnread = 0,
   user = null,
   onSignIn,
   onSignOut,
@@ -161,6 +165,26 @@ export default function Header({
             <Trophy size={15} aria-hidden="true" />
             <span className={styles.analyticsBtnLabel}>Leaderboard</span>
           </button>
+
+          {/* Chat with Founder (students) */}
+          {showSupportChat && (
+            <button
+              id="support-chat-toggle-btn"
+              className={`${styles.analyticsBtn} ${supportChatOpen ? styles.analyticsBtnActive : ''}`}
+              onClick={onSupportChatToggle}
+              aria-label={supportUnread > 0 ? `Chat with founder, ${supportUnread} new` : 'Chat with founder'}
+              title="Chat with Founder"
+              style={{ position: 'relative', ...(supportChatOpen ? { borderColor: '#2563eb', color: '#2563eb', background: 'rgba(37,99,235,0.08)' } : {}) }}
+            >
+              <MessageCircle size={15} aria-hidden="true" />
+              <span className={styles.analyticsBtnLabel}>Chat</span>
+              {supportUnread > 0 && (
+                <span className={styles.historyBadge} style={{ background: '#2563eb', color: '#fff' }}>
+                  {supportUnread > 9 ? '9+' : supportUnread}
+                </span>
+              )}
+            </button>
+          )}
 
           {/* History button */}
           <button
@@ -368,6 +392,19 @@ export default function Header({
             <Trophy size={18} />
             <span>Leaderboard</span>
           </button>
+
+          {showSupportChat && (
+            <button
+              className={`${styles.drawerActionBtn} ${supportChatOpen ? styles.drawerActionActive : ''}`}
+              onClick={() => handleDrawerAction(onSupportChatToggle)}
+            >
+              <MessageCircle size={18} />
+              <span>Chat with Founder</span>
+              {supportUnread > 0 && (
+                <span className={styles.drawerBadge}>{supportUnread > 9 ? '9+' : supportUnread}</span>
+              )}
+            </button>
+          )}
 
           <button
             className={styles.drawerActionBtn}

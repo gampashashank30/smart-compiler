@@ -16,6 +16,8 @@ const JavaTutorPanel   = lazy(() => import('./components/JavaTutorPanel.jsx'));
 import { TutorErrorBoundary } from './components/TutorErrorBoundary.jsx';
 import AdminDashboard from './components/AdminDashboard.jsx';
 import LeaderboardPanel from './components/LeaderboardPanel.jsx';
+import SupportChatPanel from './components/SupportChatPanel.jsx';
+import { supportApi } from './supportChat.js';
 import { bugTrackerStore } from './bugTracker.js';
 import { compilationHistoryStore } from './compilationHistory.js';
 import {
@@ -219,6 +221,29 @@ export default function App() {
         .catch(() => setIsAdmin(false));
     });
   }, [user]);
+
+  // ── Chat with Founder (students only; admins reply from the Admin Dashboard) ──
+  const [supportChatOpen, setSupportChatOpen] = useState(false);
+  const [supportUnread, setSupportUnread] = useState(0);
+  const canUseSupportChat = Boolean(user && !supabase.isDummy && !isAdmin);
+  const handleSupportChatToggle = useCallback(() => {
+    setSupportChatOpen(prev => !prev);
+  }, []);
+  useEffect(() => {
+    if (!canUseSupportChat) return undefined;
+    if (supportChatOpen) return undefined; // the open panel tracks this live
+    let stopped = false;
+    const check = () => {
+      if (document.visibilityState !== 'visible') return;
+      supportApi.unread()
+        .then(d => { if (!stopped) setSupportUnread(Number(d.unread) || 0); })
+        .catch(() => {});
+    };
+    check();
+    const timer = setInterval(check, 60000);
+    document.addEventListener('visibilitychange', check);
+    return () => { stopped = true; clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+  }, [canUseSupportChat, supportChatOpen]);
 
   // Listen for bugtracker:record events dispatched by TerminalPane
   useEffect(() => {
@@ -647,6 +672,10 @@ export default function App() {
         isAdmin={isAdmin}
         onLeaderboardToggle={handleLeaderboardToggle}
         leaderboardOpen={leaderboardOpen}
+        showSupportChat={canUseSupportChat}
+        onSupportChatToggle={handleSupportChatToggle}
+        supportChatOpen={supportChatOpen}
+        supportUnread={canUseSupportChat ? supportUnread : 0}
         user={user}
         onSignIn={signInWithGoogle}
         onSignOut={signOut}
@@ -840,6 +869,15 @@ export default function App() {
       {/* Admin Dashboard — only rendered for admin email, modal overlay */}
       {adminDashboardOpen && (
         <AdminDashboard onClose={() => setAdminDashboardOpen(false)} />
+      )}
+
+      {/* Chat with Founder — students only */}
+      {supportChatOpen && canUseSupportChat && (
+        <SupportChatPanel
+          user={user}
+          onClose={() => setSupportChatOpen(false)}
+          onUnreadChange={setSupportUnread}
+        />
       )}
 
       {/* Leaderboard — modal overlay, available to all logged-in users */}

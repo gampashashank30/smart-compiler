@@ -2,6 +2,8 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { supabase } from '../supabaseClient.js';
 import { getRowEffectiveStreak } from '../analytics.js';
 import styles from './AdminDashboard.module.css';
+import SupportInbox from './SupportInbox.jsx';
+import { supportApi } from '../supportChat.js';
 
 const LANG_META = [
   { key: 'c', label: 'C', short: 'C', color: '#3b82f6', bg: '#eff6ff', border: '#bfdbfe' },
@@ -806,6 +808,11 @@ function Toast({ toasts }) {
 
 // Main AdminDashboard
 export default function AdminDashboard({ onClose }) {
+  const [adminView, setAdminView] = useState('users');
+  const [supportUnread, setSupportUnread] = useState(0);
+  useEffect(() => {
+    supportApi.threads().then(d => setSupportUnread(Number(d?.totals?.unread) || 0)).catch(() => {});
+  }, []);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState(null);
@@ -998,6 +1005,15 @@ export default function AdminDashboard({ onClose }) {
           <div className={styles.panelHeaderLeft}>
             <span className={styles.adminBadge}>Admin</span>
             <h2 className={styles.panelTitle}>Dashboard</h2>
+            <div className={styles.viewTabs} role="tablist" aria-label="Admin sections">
+              <button type="button" role="tab" aria-selected={adminView === 'users'} className={`${styles.viewTab} ${adminView === 'users' ? styles.viewTabActive : ''}`} onClick={() => setAdminView('users')}>
+                Users
+              </button>
+              <button type="button" role="tab" aria-selected={adminView === 'messages'} className={`${styles.viewTab} ${adminView === 'messages' ? styles.viewTabActive : ''}`} onClick={() => setAdminView('messages')}>
+                Messages
+                {supportUnread > 0 && <span className={styles.viewTabBadge} aria-label={`${supportUnread} unread`}>{supportUnread > 99 ? '99+' : supportUnread}</span>}
+              </button>
+            </div>
           </div>
           <div className={styles.panelHeaderActions}>
             <button
@@ -1020,7 +1036,9 @@ export default function AdminDashboard({ onClose }) {
           </div>
         </div>
         <div className={styles.body}>
-          {loading ? (
+          {adminView === 'messages' ? (
+            <SupportInbox onUnreadChange={setSupportUnread} />
+          ) : loading ? (
             <div className={styles.loadingState}><div className={styles.spinner} /><span>Loading platform data...</span></div>
           ) : fetchError ? (
             <div className={styles.loadingState}>

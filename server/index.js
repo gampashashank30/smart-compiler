@@ -32,6 +32,7 @@ process.on('unhandledRejection', (reason) => {
 });
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
+const { createSupportChat } = require('./support-chat');
 const cors = require('cors');
 const { execute, checkCSyntax, isDockerReady, resetDockerCache } = require('./executor');
 const { wantsJsonResponse, validateAiJsonResponse, buildBlockedGuardContent, enforceCompileVerdict, enforcePythonRunVerdict, enforceCWarnings } = require('./ai-response-utils');
@@ -221,6 +222,8 @@ app.use(helmet({
         // Supabase — auth, DB, storage
         SUPABASE_URL || 'https://*.supabase.co',
         "https://*.supabase.co",
+        // Supabase Realtime (founder chat: live messages, seen ticks, typing)
+        "wss://*.supabase.co",
         // OpenRouter — AI completions (server-side proxied, but keep for fetch)
         "https://openrouter.ai",
         // WebSocket — interactive terminal
@@ -705,6 +708,18 @@ async function requireAdmin(req, res) {
   }
   return { user: supabaseUser, token };
 }
+
+// ── Student ↔ Founder chat (server/support-chat.js, support_chat_migration.sql) ──
+const supportChat = createSupportChat({
+  supabaseUrl: SUPABASE_URL,
+  serviceKey: SUPABASE_SERVICE_KEY,
+  verifyToken: verifySupabaseToken,
+  adminEmails: ADMIN_EMAILS,
+  allowedOrigins: ALLOWED_ORIGINS,
+  uuidRe: UUID_RE,
+});
+supportChat.register(app, { adminLimiter });
+supportChat.syncAdmins();
 
 /**
  * Aggregates per-user, per-language bug counts from Supabase.
