@@ -15,7 +15,7 @@ const MAX_LEN = 1000;
 const DB_ERRORS = {
   EMPTY: [400, 'Message is empty.'],
   TOO_LONG: [400, `Message is too long (max ${MAX_LEN} characters).`],
-  TOO_FAST: [429, 'You are sending messages too quickly. Please wait a minute.'],
+  TOO_FAST: [429, 'You are sending messages too quickly (max 10 a minute). Please wait a moment.'],
   DAILY_LIMIT: [429, 'You have reached today\'s limit of 30 messages. Please try again tomorrow.'],
 };
 
@@ -252,7 +252,7 @@ function createSupportChat({ supabaseUrl, serviceKey, verifyToken, adminEmails, 
     });
   }
 
-  return { register, syncAdmins, rpc };
+  return { register, syncAdmins, rpc, identify };
 }
 
 module.exports = { createSupportChat, cleanBody, publicMessage, MAX_LEN };

@@ -3,6 +3,7 @@ import { supabase } from '../supabaseClient.js';
 import { getRowEffectiveStreak } from '../analytics.js';
 import styles from './AdminDashboard.module.css';
 import SupportInbox from './SupportInbox.jsx';
+import PopupSettings from './PopupSettings.jsx';
 import { supportApi } from '../supportChat.js';
 
 const LANG_META = [
@@ -1013,6 +1014,9 @@ export default function AdminDashboard({ onClose }) {
                 Messages
                 {supportUnread > 0 && <span className={styles.viewTabBadge} aria-label={`${supportUnread} unread`}>{supportUnread > 99 ? '99+' : supportUnread}</span>}
               </button>
+              <button type="button" role="tab" aria-selected={adminView === 'popups'} className={`${styles.viewTab} ${adminView === 'popups' ? styles.viewTabActive : ''}`} onClick={() => setAdminView('popups')}>
+                Popups
+              </button>
             </div>
           </div>
           <div className={styles.panelHeaderActions}>
@@ -1038,6 +1042,8 @@ export default function AdminDashboard({ onClose }) {
         <div className={styles.body}>
           {adminView === 'messages' ? (
             <SupportInbox onUnreadChange={setSupportUnread} />
+          ) : adminView === 'popups' ? (
+            <PopupSettings />
           ) : loading ? (
             <div className={styles.loadingState}><div className={styles.spinner} /><span>Loading platform data...</span></div>
           ) : fetchError ? (

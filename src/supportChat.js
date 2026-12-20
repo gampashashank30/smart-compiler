@@ -5,6 +5,10 @@ import { supabase } from './supabaseClient.js';
 
 export const SUPPORT_MAX_LENGTH = 1000;
 
+// Shown to students as the person they are chatting with.
+export const FOUNDER_NAME = 'Shashank Gampa';
+export const FOUNDER_INITIALS = 'SG';
+
 /** "ravi.kumar22@gmail.com" → "ravi.kumar22" */
 export function nameFromEmail(email) {
   const s = String(email || '').trim();
@@ -25,7 +29,7 @@ async function authToken() {
   }
 }
 
-async function call(path, { method = 'GET', body } = {}) {
+export async function call(path, { method = 'GET', body } = {}) {
   const token = await authToken();
   const res = await fetch(path, {
     method,

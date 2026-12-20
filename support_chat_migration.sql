@@ -66,7 +66,7 @@ create policy support_messages_read
 
 -- ── 4. Server-only functions (service role) ──────────────────────────────────
 
--- Send a message. Limits for students: 1000 characters, 5 per minute, 30 per day.
+-- Send a message. Limits for students: 1000 characters, 10 per minute, 30 per day.
 create or replace function public.support_send(p_student uuid, p_sender text, p_body text)
 returns public.support_messages
 language plpgsql
@@ -88,7 +88,7 @@ begin
     perform pg_advisory_xact_lock(hashtext('support:' || p_student::text));
     select count(*) into v_n from public.support_messages
       where student_id = p_student and sender = 'student' and created_at > now() - interval '1 minute';
-    if v_n >= 5 then raise exception 'TOO_FAST'; end if;
+    if v_n >= 10 then raise exception 'TOO_FAST'; end if;
     select count(*) into v_n from public.support_messages
       where student_id = p_student and sender = 'student' and created_at > now() - interval '24 hours';
     if v_n >= 30 then raise exception 'DAILY_LIMIT'; end if;
@@ -296,3 +296,45 @@ begin
 exception when others then
   raise notice 'Could not schedule the clean-up job: %', sqlerrm;
 end $$;
+
+-- ── 7. Site popups (login greeting + admin announcement) ─────────────────────
+-- One small settings row, edited only by the server (admin routes). Students
+-- read it through the server too, so the table is closed to anon/authenticated.
+create table if not exists public.site_settings (
+  key        text primary key check (key ~ '^[a-z_]{1,40}$'),
+  value      jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.site_settings enable row level security;
+revoke all on public.site_settings from public, anon, authenticated;
+
+create or replace function public.site_settings_get(p_key text)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select value from public.site_settings where key = p_key
+$$;
+
+create or replace function public.site_settings_set(p_key text, p_value jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if p_value is null or jsonb_typeof(p_value) <> 'object' then raise exception 'BAD_VALUE'; end if;
+  if octet_length(p_value::text) > 8000 then raise exception 'TOO_BIG'; end if;
+  insert into public.site_settings (key, value, updated_at)
+  values (p_key, p_value, now())
+  on conflict (key) do update set value = excluded.value, updated_at = now();
+  return p_value;
+end
+$$;
+
+revoke all on function public.site_settings_get(text) from public, anon, authenticated;
+revoke all on function public.site_settings_set(text, jsonb) from public, anon, authenticated;
+grant execute on function public.site_settings_get(text) to service_role;
+grant execute on function public.site_settings_set(text, jsonb) to service_role;

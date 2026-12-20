@@ -172,8 +172,8 @@ export default function Header({
               id="support-chat-toggle-btn"
               className={`${styles.analyticsBtn} ${supportChatOpen ? styles.analyticsBtnActive : ''}`}
               onClick={onSupportChatToggle}
-              aria-label={supportUnread > 0 ? `Chat with founder, ${supportUnread} new` : 'Chat with founder'}
-              title="Chat with Founder"
+              aria-label={supportUnread > 0 ? `Chat with Shashank Gampa, ${supportUnread} new` : 'Chat with Shashank Gampa'}
+              title="Chat with Shashank Gampa, founder"
               style={{ position: 'relative', ...(supportChatOpen ? { borderColor: '#2563eb', color: '#2563eb', background: 'rgba(37,99,235,0.08)' } : {}) }}
             >
               <MessageCircle size={15} aria-hidden="true" />
@@ -399,7 +399,7 @@ export default function Header({
               onClick={() => handleDrawerAction(onSupportChatToggle)}
             >
               <MessageCircle size={18} />
-              <span>Chat with Founder</span>
+              <span>Chat with Shashank Gampa</span>
               {supportUnread > 0 && (
                 <span className={styles.drawerBadge}>{supportUnread > 9 ? '9+' : supportUnread}</span>
               )}

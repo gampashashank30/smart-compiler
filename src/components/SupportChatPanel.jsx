@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import styles from './SupportChat.module.css';
 import { Composer, MessageList } from './SupportChatParts.jsx';
 import {
-  joinTypingChannel, nameFromEmail, subscribeSupportMessages, supportApi, upsertMessage,
+  joinTypingChannel, nameFromEmail, subscribeSupportMessages, supportApi, upsertMessage, FOUNDER_NAME, FOUNDER_INITIALS,
 } from '../supportChat.js';
 
 const POLL_MS = 10000; // only used while the live connection is down
@@ -119,10 +119,10 @@ export default function SupportChatPanel({ user, onClose, onUnreadChange }) {
   const name = nameFromEmail(user?.email);
   const welcome = (
     <div className={styles.welcome}>
-      <div className={styles.welcomeAvatar} aria-hidden="true">F</div>
+      <div className={styles.welcomeAvatar} aria-hidden="true">{FOUNDER_INITIALS}</div>
       <h3 className={styles.welcomeTitle}>Hi {name}, welcome!</h3>
       <p className={styles.welcomeText}>
-        This is a direct chat with the founder of Smart Compiler. Ask about bugs, features, the tutor or anything
+        I&apos;m {FOUNDER_NAME}, founder of Smart Compiler, and this is a direct chat with me. Ask about bugs, features, the tutor or anything
         you are stuck on. I read every message and reply personally, usually within a few hours.
       </p>
       <ul className={styles.welcomeTips}>
@@ -135,14 +135,14 @@ export default function SupportChatPanel({ user, onClose, onUnreadChange }) {
   return (
     <>
       <div className={styles.backdrop} onClick={onClose} />
-      <aside className={styles.panel} role="dialog" aria-modal="true" aria-label="Chat with the founder">
+      <aside className={styles.panel} role="dialog" aria-modal="true" aria-label={`Chat with ${FOUNDER_NAME}`}>
         <header className={styles.panelHeader}>
-          <div className={styles.headerAvatar} aria-hidden="true">F</div>
+          <div className={styles.headerAvatar} aria-hidden="true">{FOUNDER_INITIALS}</div>
           <div className={styles.headerText}>
-            <div className={styles.headerTitle}>Chat with Founder</div>
+            <div className={styles.headerTitle}>{FOUNDER_NAME}</div>
             <div className={styles.headerSub}>
               {founderTyping ? 'typing…' : (
-                <><span className={`${styles.liveDot} ${live ? styles.liveDotOn : ''}`} aria-hidden="true" />{live ? 'Connected' : 'Connecting…'} · usually replies within a few hours</>
+                <><span className={`${styles.liveDot} ${live ? styles.liveDotOn : ''}`} aria-hidden="true" />{live ? 'Founder, Smart Compiler' : 'Connecting…'} · usually replies within a few hours</>
               )}
             </div>
           </div>
@@ -162,8 +162,8 @@ export default function SupportChatPanel({ user, onClose, onUnreadChange }) {
           <MessageList
             messages={messages}
             viewer="student"
-            peerLabel="Founder"
-            typingLabel={founderTyping ? 'Founder is typing…' : ''}
+            peerLabel={FOUNDER_NAME}
+            typingLabel={founderTyping ? `${FOUNDER_NAME} is typing…` : ''}
             emptyContent={welcome}
           />
         )}

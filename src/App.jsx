@@ -17,6 +17,7 @@ import { TutorErrorBoundary } from './components/TutorErrorBoundary.jsx';
 import AdminDashboard from './components/AdminDashboard.jsx';
 import LeaderboardPanel from './components/LeaderboardPanel.jsx';
 import SupportChatPanel from './components/SupportChatPanel.jsx';
+import SitePopups from './components/SitePopups.jsx';
 import { supportApi } from './supportChat.js';
 import { bugTrackerStore } from './bugTracker.js';
 import { compilationHistoryStore } from './compilationHistory.js';
@@ -869,6 +870,15 @@ export default function App() {
       {/* Admin Dashboard — only rendered for admin email, modal overlay */}
       {adminDashboardOpen && (
         <AdminDashboard onClose={() => setAdminDashboardOpen(false)} />
+      )}
+
+      {/* Login greeting + admin announcement — students only, at most once a day */}
+      {canUseSupportChat && (
+        <SitePopups
+          user={user}
+          chatOpen={supportChatOpen}
+          onOpenChat={() => setSupportChatOpen(true)}
+        />
       )}
 
       {/* Chat with Founder — students only */}

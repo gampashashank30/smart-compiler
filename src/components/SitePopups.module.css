@@ -1,0 +1,173 @@
+/* Founder greeting (bottom-right) + admin announcement (centre) */
+
+.avatar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #2563eb, #7c3aed);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.onlineDot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #10b981;
+  border: 2px solid #ffffff;
+}
+
+.iconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+.iconBtn:hover { background: #f1f5f9; color: #0f172a; }
+
+.primaryBtn,
+.secondaryBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+.primaryBtn { border: none; background: #2563eb; color: #ffffff; }
+.primaryBtn:hover { background: #1d4ed8; }
+.secondaryBtn { border: 1px solid #e2e8f0; background: #ffffff; color: #334155; }
+.secondaryBtn:hover { background: #f8fafc; }
+
+/* ── Greeting card ─────────────────────────────────────────────────────── */
+.greeting {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 880;
+  width: 340px;
+  padding: 14px 14px 14px 16px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.06);
+  animation: greetIn 420ms cubic-bezier(0.16, 1, 0.3, 1);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.greeting::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 4px;
+  border-radius: 16px 16px 0 0;
+  background: linear-gradient(90deg, #2563eb, #7c3aed);
+}
+.greetingPreview { position: relative; right: auto; bottom: auto; z-index: auto; animation: none; max-width: 100%; }
+@keyframes greetIn {
+  from { opacity: 0; transform: translateY(16px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+.greetingHead { display: flex; align-items: center; gap: 10px; }
+.greetingWho { flex: 1; min-width: 0; }
+.greetingName { font-size: 14.5px; font-weight: 800; color: #0f172a; }
+.greetingRole { font-size: 12px; color: #64748b; }
+.greetingText { margin: 0; font-size: 13.5px; line-height: 1.55; color: #334155; }
+.greeting .primaryBtn { align-self: stretch; }
+
+/* ── Announcement ──────────────────────────────────────────────────────── */
+.announceBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.45);
+  animation: fadeIn 180ms ease-out;
+}
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+.announce {
+  position: relative;
+  width: min(460px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 26px 24px 22px;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+  animation: popIn 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.announce::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 5px;
+  border-radius: 18px 18px 0 0;
+  background: linear-gradient(90deg, #2563eb, #7c3aed);
+}
+.announcePreview { animation: none; box-shadow: 0 8px 28px rgba(15, 23, 42, 0.12); border: 1px solid #e2e8f0; max-height: none; }
+@keyframes popIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: none; } }
+.announceClose { position: absolute; top: 12px; right: 12px; }
+.announceEyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 700;
+}
+.announceTitle {
+  margin: 12px 0 8px;
+  padding-right: 24px;
+  font-size: 20px;
+  line-height: 1.3;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+}
+.announceBody {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: #475569;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.announceActions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.announceActions > * { flex: 1 1 140px; }
+
+@media (max-width: 520px) {
+  .greeting:not(.greetingPreview) { left: 12px; right: 12px; bottom: 12px; width: auto; }
+  .announce { padding: 22px 18px 18px; }
+  .announceTitle { font-size: 18px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .greeting, .announce, .announceBackdrop { animation: none; }
+}

@@ -33,6 +33,7 @@ process.on('unhandledRejection', (reason) => {
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const { createSupportChat } = require('./support-chat');
+const { createSitePopups } = require('./site-popups');
 const cors = require('cors');
 const { execute, checkCSyntax, isDockerReady, resetDockerCache } = require('./executor');
 const { wantsJsonResponse, validateAiJsonResponse, buildBlockedGuardContent, enforceCompileVerdict, enforcePythonRunVerdict, enforceCWarnings } = require('./ai-response-utils');
@@ -720,6 +721,7 @@ const supportChat = createSupportChat({
 });
 supportChat.register(app, { adminLimiter });
 supportChat.syncAdmins();
+createSitePopups({ rpc: supportChat.rpc, identify: supportChat.identify }).register(app, { adminLimiter });
 
 /**
  * Aggregates per-user, per-language bug counts from Supabase.
