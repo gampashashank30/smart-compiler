@@ -82,6 +82,9 @@ RUN cd server && npm install
 # Copy server source code
 COPY server/ ./server/
 
+# Student programs run as other users and must not read the server's source code
+RUN chown root:appuser /app && chmod 750 /app
+
 EXPOSE 10000
 
 USER appuser

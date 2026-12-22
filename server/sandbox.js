@@ -63,7 +63,8 @@ function takeSlot() {
 
 function runEnv(options, cleanDir) {
   const home = cleanDir || '/tmp';
-  return { ...options, env: { ...options.env, TMPDIR: home, HOME: home } };
+  // The server's own folder is off limits to programs, so never start them there.
+  return { ...options, cwd: options.cwd || '/tmp', env: { ...options.env, TMPDIR: home, HOME: home } };
 }
 
 /**

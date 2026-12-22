@@ -60,6 +60,9 @@ const java = (body) => `public class Main { public static void main(String[] a) 
   check('division by zero is not a clean run', normal[4].done && normal[4].done.exitCode !== 0, show(normal[4]));
   check('programs run as a sandbox user', /uid 20\d\d\d/.test(normal[5].out), show(normal[5]));
 
+  const aio = await run('python', 'import asyncio\nasync def f():\n    await asyncio.sleep(0.1)\n    print("async ok")\nasyncio.run(f())');
+  check('Python asyncio still works', /async ok/.test(aio.out), show(aio));
+
   const { execute, checkCSyntax } = require('../executor');
   const { checkJavaSyntax, checkPythonSyntax } = require('../ws-executor');
   const [rc, rp, sc, sj, sp] = await Promise.all([
@@ -79,6 +82,10 @@ const java = (body) => `public class Main { public static void main(String[] a) 
     'read server env': ['python', `try: print(open("/proc/${pid}/environ").read()[:200])\nexcept PermissionError: print("denied")`],
     'run the helper': ['python', 'import os\ntry: os.execv("/usr/local/bin/sc-sandbox",["x","sweep"])\nexcept PermissionError: print("denied")'],
     'list other folders': ['python', 'import os\ntry: print(os.listdir(".."))\nexcept PermissionError: print("denied")'],
+    'Python network': ['python', `import socket\ntry:\n    socket.create_connection(("127.0.0.1", ${PORT}), 5); print("CONNECTED")\nexcept PermissionError: print("denied")`],
+    'Java network': ['java', java(`try { new java.net.Socket("127.0.0.1", ${PORT}); System.out.println("CONNECTED"); } catch (java.io.IOException e) { System.out.println("denied"); }`)],
+    'C sockets': ['c', '#include <stdio.h>\n#include <sys/socket.h>\nint main(){puts(socket(AF_INET,SOCK_STREAM,0)<0&&socket(AF_INET6,SOCK_DGRAM,0)<0&&socket(AF_UNIX,SOCK_STREAM,0)<0?"denied":"OPENED");}'],
+    'read server code': ['python', 'try: print(open("/app/server/index.js").read()[:100])\nexcept PermissionError: print("denied")'],
     'disk fill': ['python', 'f=open("big","wb")\nwhile True: f.write(b"x"*10**6)'],
     'endless output': ['c', '#include <stdio.h>\nint main(){for(;;)puts("spam spam spam");}'],
   };
@@ -90,6 +97,7 @@ const java = (body) => `public class Main { public static void main(String[] a) 
   for (const [n, r] of results) check(`${n}: ended`, r.done || /too fast/.test(r.out), show(r));
   check('server env is unreadable', /denied/.test(by['read server env'].out), show(by['read server env']));
   check('cannot list other programs', /denied/.test(by['list other folders'].out), show(by['list other folders']));
+  for (const n of ['Python network', 'Java network', 'C sockets', 'read server code']) check(`${n}: denied`, /denied/.test(by[n].out), show(by[n]));
   check('cannot kill the server', /denied/.test(by['Python kills parent'].out), show(by['Python kills parent']));
   check('server stayed responsive during attacks', worst < 5000, `worst ${worst}ms`);
   check('server was not restarted', serverPid() === pid, `${pid} -> ${serverPid()}`);

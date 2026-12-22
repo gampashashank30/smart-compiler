@@ -13,19 +13,32 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
+#include <linux/audit.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #define UID_BASE 20000
 #define SLOTS 200
 #define MB (1024UL * 1024UL)
+
+#if defined(__x86_64__)
+#define NATIVE_ARCH AUDIT_ARCH_X86_64
+#elif defined(__aarch64__)
+#define NATIVE_ARCH AUDIT_ARCH_AARCH64
+#else
+#error "add this CPU to block_network()"
+#endif
 
 static void die(const char *what) {
   fprintf(stderr, "sandbox: %s: %s\n", what, strerror(errno));
@@ -42,6 +55,32 @@ static void become(int slot) {
   if (setgroups(0, NULL) != 0 || setresgid(id, id, id) != 0 || setresuid(id, id, id) != 0) die("drop privileges");
   if (geteuid() != id || getuid() != id || setuid(0) == 0) { errno = EPERM; die("verify privileges"); }
   if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) die("no_new_privs");
+}
+
+/*
+ * No network: programs could otherwise attack other sites from this server, or reach
+ * Coolify's database and the host's own services. Every socket type is refused, because
+ * local sockets lead to host services too. socketpair() still works (asyncio needs it).
+ * The filter cannot be removed and is inherited by everything the program starts.
+ */
+static void block_network(void) {
+  struct sock_filter rules[] = {
+    /* 32-bit system calls have other numbers and would slip past the checks below. */
+    BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch)),
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, NATIVE_ARCH, 1, 0),
+    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
+    BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+#ifdef __x86_64__
+    BPF_JUMP(BPF_JMP | BPF_JGE | BPF_K, 0x40000000 /* x32 calls */, 2, 0),
+#endif
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_socket, 1, 0),
+    /* io_uring can open sockets without calling socket(). */
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_io_uring_setup, 0, 1),
+    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EACCES),
+    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+  };
+  struct sock_fprog filter = { sizeof rules / sizeof rules[0], rules };
+  if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &filter, 0, 0) != 0) die("block network");
 }
 
 static int parse_slot(const char *s) {
@@ -91,6 +130,7 @@ int main(int argc, char **argv) {
     for (int i = 3; i < 256; i++) close(i);
     umask(022);
     become(slot);
+    block_network();
     execvp(argv[4], &argv[4]);
     die(argv[4]);
   }
