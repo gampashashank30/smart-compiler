@@ -80,9 +80,13 @@ function validateAiJsonResponse(raw, systemPrompt = '') {
   };
 
   // 1. Markdown code fence
-  const fenceMatch = text.match(/```(?:[a-zA-Z0-9+#-]+)?\s*([\s\S]*?)\s*```/);
-  if (fenceMatch) {
-    const accepted = tryAccept(fenceMatch[1].trim());
+  // Located with indexOf: a regex here backtracks cubically on an unclosed fence
+  // followed by whitespace, which blocks the event loop and freezes the whole site.
+  const fenceStart = text.indexOf('```');
+  const fenceEnd = fenceStart === -1 ? -1 : text.indexOf('```', fenceStart + 3);
+  if (fenceEnd !== -1) {
+    const fenced = text.slice(fenceStart + 3, fenceEnd).replace(/^[a-zA-Z0-9+#-]+/, '');
+    const accepted = tryAccept(fenced.trim());
     if (accepted) return { ok: true, normalizedJson: accepted };
   }
 
@@ -108,14 +112,18 @@ function validateAiJsonResponse(raw, systemPrompt = '') {
 
   const lastBrace = text.lastIndexOf('}');
   if (lastBrace !== -1) {
-    let searchIdx = text.length;
-    while (true) {
-      const openBrace = text.lastIndexOf('{', searchIdx);
-      if (openBrace === -1) break;
+    // The step must stop at index 0: lastIndexOf('{', -1) is treated as position 0,
+    // so continuing past it would find the same brace forever. Attempts are capped
+    // because each one re-parses the tail of the reply.
+    let openBrace = text.lastIndexOf('{', lastBrace);
+    for (let attempts = 0; openBrace !== -1 && attempts < 200; attempts++) {
       const accepted = tryAccept(text.substring(openBrace, lastBrace + 1));
       if (accepted) return { ok: true, normalizedJson: accepted };
-      searchIdx = openBrace - 1;
+      if (openBrace === 0) break;
+      openBrace = text.lastIndexOf('{', openBrace - 1);
     }
+    const outermost = tryAccept(text.substring(text.indexOf('{'), lastBrace + 1));
+    if (outermost) return { ok: true, normalizedJson: outermost };
   }
 
   return { ok: false, normalizedJson: '' };
