@@ -22,7 +22,15 @@ COPY src/ ./src/
 RUN npm run build
 
 # ─────────────────────────────────────────────────────────────────
-# Stage 2: RUNTIME — lean production image with GCC baked in
+# Stage 2: SANDBOX — helper that isolates student programs
+# ─────────────────────────────────────────────────────────────────
+FROM node:20-bookworm-slim AS sandbox
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
+COPY server/sandbox/sc-sandbox.c /sc-sandbox.c
+RUN gcc -O2 -Wall -Wextra -Werror -o /sc-sandbox /sc-sandbox.c
+
+# ─────────────────────────────────────────────────────────────────
+# Stage 3: RUNTIME — lean production image with GCC baked in
 # ─────────────────────────────────────────────────────────────────
 FROM node:20-bookworm-slim AS runtime
 
@@ -45,6 +53,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     default-jdk \
     ca-certificates \
     curl \
+    tini \
+    procps \
+    findutils \
     && rm -rf /var/lib/apt/lists/* \
     && ln -sf /usr/bin/python3 /usr/local/bin/python || true
 
@@ -53,7 +64,11 @@ RUN groupadd --gid 1001 appuser && \
     useradd --uid 1001 --gid appuser --shell /bin/bash --create-home appuser
 
 # Ensure permissions on /data/compiler-tmp
-RUN chown -R appuser:appuser /data/compiler-tmp
+# 711: student programs can use their own folder but cannot list other students' folders
+RUN chown -R appuser:appuser /data/compiler-tmp && chmod 711 /data/compiler-tmp
+
+# Setuid root so it can switch to a throwaway user; only the server's group may run it
+COPY --from=sandbox --chown=root:appuser --chmod=4750 /sc-sandbox /usr/local/bin/sc-sandbox
 
 WORKDIR /app
 
@@ -72,6 +87,8 @@ EXPOSE 10000
 USER appuser
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
-  CMD curl -f http://localhost:${PORT:-10000}/api/health || exit 1
+  CMD curl -f -m 8 http://localhost:${PORT:-10000}/api/health || exit 1
 
-CMD ["node", "server/index.js"]
+# tini reaps leftover processes; the supervisor restarts the server if it crashes or freezes
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["node", "server/supervisor.js"]

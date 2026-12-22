@@ -28,7 +28,11 @@ const {
   probeGccDivZeroFlags,
 } = require('./process-exit-utils');
 
+const sandbox = require('./sandbox');
+const { stripCommentsAndStrings } = require('./code-scan');
+
 const execFileAsync = promisify(execFile);
+const MAX_COMPILE_OUTPUT = 100_000;
 
 // ── Constants ────────────────────────────────────────────────────────────────
 const DOCKER_IMAGE = 'gcc-runner:latest';
@@ -441,6 +445,7 @@ async function runWithLocalGcc(code, stdin) {
 
   try {
     fs.mkdirSync(tmpDir, { recursive: true });
+    fs.chmodSync(tmpDir, 0o777); // gcc and the program run as sandbox users
     const srcFile = path.join(tmpDir, 'main.c');
     const outFile = path.join(tmpDir, 'prog');
     const errFile = path.join(tmpDir, 'stderr.txt');
@@ -454,13 +459,14 @@ async function runWithLocalGcc(code, stdin) {
     const optFlag = divZeroFlags.some(f => f.startsWith('-fsanitize=')) ? '-O2' : '-O0';
 
     await new Promise((resolve) => {
-      const proc = spawn(
+      const proc = sandbox.spawn(
+        'compile',
         'gcc',
         [srcFile, '-Wall', '-Wextra', optFlag, ...divZeroFlags, '-o', outFile, '-lm'],
         { stdio: ['ignore', 'pipe', 'pipe'], env: getCleanEnv() }
       );
-      proc.stdout.on('data', d => { compileOut += d.toString(); });
-      proc.stderr.on('data', d => { compileOut += d.toString(); });
+      proc.stdout.on('data', d => { if (compileOut.length < MAX_COMPILE_OUTPUT) compileOut += d.toString(); });
+      proc.stderr.on('data', d => { if (compileOut.length < MAX_COMPILE_OUTPUT) compileOut += d.toString(); });
       const t = setTimeout(() => {
         compileKilled = true;
         proc.kill('SIGKILL');
@@ -500,11 +506,12 @@ async function runWithLocalGcc(code, stdin) {
     let runSignal = null;
 
     await new Promise((resolve) => {
-      const proc = spawn(outFile, [], {
+      const proc = sandbox.spawn('native', outFile, [], {
         stdio: ['pipe', 'pipe', 'pipe'],
         cwd: tmpDir,
         env: getCleanEnv(),
-      });
+      }, tmpDir);
+      proc.stdin.on('error', () => { /* program ended without reading its input */ });
 
       if (stdin) proc.stdin.write(stdin);
       proc.stdin.end();
@@ -587,9 +594,7 @@ const DANGEROUS_PATTERNS = [
  */
 function checkDangerousCode(code, language = 'c') {
   if (language === 'python') {
-    let stripped = code.replace(/#.*/g, '');
-    stripped = stripped.replace(/"""[\s\S]*?"""/g, '').replace(/'''[\s\S]*?'''/g, '');
-    stripped = stripped.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/'(?:[^'\\]|\\.)*'/g, "''");
+    const stripped = stripCommentsAndStrings(code, 'python');
     const pyDangerous = [
       { re: /\b(os\.system|os\.popen|os\.exec|os\.spawn|subprocess\.)/, label: 'system/subprocess' },
       { re: /\b(__import__\s*\(\s*['"](os|subprocess|shutil)['"])/, label: 'dynamic system import' },
@@ -614,8 +619,7 @@ function checkDangerousCode(code, language = 'c') {
   }
 
   if (language === 'java') {
-    let stripped = code.replace(/\/\/.*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
-    stripped = stripped.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/'(?:[^'\\]|\\.)*'/g, "''");
+    const stripped = stripCommentsAndStrings(code, 'java');
     const javaDangerous = [
       { re: /\b(Runtime\.getRuntime\(\)\.exec|ProcessBuilder)\b/, label: 'Process execution' },
     ];
@@ -637,13 +641,8 @@ function checkDangerousCode(code, language = 'c') {
     return null;
   }
 
-  // Strip single-line comments
-  let stripped = code.replace(/\/\/.*/g, '');
-  // Strip multi-line comments
-  stripped = stripped.replace(/\/\*[\s\S]*?\*\//g, '');
-  // Strip string literals to avoid false positives like printf("system(\"ls\")")
-  stripped = stripped.replace(/"(?:[^"\\]|\\.)*"/g, '""');
-  stripped = stripped.replace(/'(?:[^'\\]|\\.)*'/g, "''");
+  // Ignore comments and strings to avoid false positives like printf("system(\"ls\")")
+  const stripped = stripCommentsAndStrings(code, 'c');
 
   for (const { re, label } of DANGEROUS_PATTERNS) {
     if (re.test(stripped)) {
@@ -689,6 +688,7 @@ async function runWithLocalPython(code, stdin) {
   const pyFile = path.join(tmpDir, 'prog.py');
 
   try {
+    fs.chmodSync(tmpDir, 0o777); // Python runs as a sandbox user
     fs.writeFileSync(pyFile, code, 'utf8');
 
     let runStdout = '';
@@ -698,11 +698,12 @@ async function runWithLocalPython(code, stdin) {
     let runSignal = null;
 
     await new Promise((resolve) => {
-      const proc = spawn(_localPythonBin, ['-u', pyFile], {
+      const proc = sandbox.spawn('native', _localPythonBin, ['-u', pyFile], {
         stdio: ['pipe', 'pipe', 'pipe'],
         cwd: tmpDir,
         env: getCleanEnv({ PYTHONUNBUFFERED: '1' }),
-      });
+      }, tmpDir);
+      proc.stdin.on('error', () => { /* program ended without reading its input */ });
 
       if (stdin) proc.stdin.write(stdin);
       proc.stdin.end();
@@ -940,7 +941,8 @@ async function checkCSyntax(code) {
     let timedOut = false;
 
     await new Promise((resolve) => {
-      const proc = spawn(
+      const proc = sandbox.spawn(
+        'compile',
         'gcc',
         [srcFile, '-fsyntax-only', '-std=c99', '-Wall', '-fno-diagnostics-show-caret', '-fmax-errors=5'],
         { stdio: ['ignore', 'pipe', 'pipe'], env: getCleanEnv() }

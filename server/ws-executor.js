@@ -63,7 +63,15 @@ const {
   probeGccDivZeroFlags,
 } = require('./process-exit-utils');
 
+const sandbox = require('./sandbox');
+const { stripCommentsAndStrings } = require('./code-scan');
+
 const execFileAsync = promisify(execFile);
+
+// Compiler messages are only useful up to a point; a macro bomb can print gigabytes.
+const MAX_COMPILE_OUTPUT = 100_000;
+// Stop a program whose output piles up faster than the browser can receive it.
+const MAX_UNSENT_OUTPUT = 16 * 1024 * 1024;
 
 // ── Record a completed WebSocket run in Supabase ────────────────────────────
 // Mirrors index.js recordUserRun but adds language tracking.
@@ -94,6 +102,7 @@ function safeKillPty(proc) {
       proc.kill('SIGKILL');
     }
   } catch {}
+  proc.sandboxKill?.();
 }
 
 // Import the dangerous-code scanner so we block system/popen/exec/fork
@@ -102,9 +111,7 @@ const { checkDangerousCode } = require('./executor');
 
 function checkDangerousCodeForLanguage(code, language = 'c') {
   if (language === 'python') {
-    let stripped = code.replace(/#.*/g, '');
-    stripped = stripped.replace(/"""[\s\S]*?"""/g, '').replace(/'''[\s\S]*?'''/g, '');
-    stripped = stripped.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/'(?:[^'\\]|\\.)*'/g, "''");
+    const stripped = stripCommentsAndStrings(code, 'python');
     const pyDangerous = [
       { re: /\b(os\.system|os\.popen|os\.exec|os\.spawn|subprocess\.)/, label: 'system/subprocess' },
       { re: /\b(__import__\s*\(\s*['"](os|subprocess|shutil)['"])/, label: 'dynamic system import' },
@@ -120,8 +127,7 @@ function checkDangerousCodeForLanguage(code, language = 'c') {
     return null;
   }
   if (language === 'java') {
-    let stripped = code.replace(/\/\/.*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
-    stripped = stripped.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/'(?:[^'\\]|\\.)*'/g, "''");
+    const stripped = stripCommentsAndStrings(code, 'java');
     const javaDangerous = [
       { re: /\b(Runtime\.getRuntime\(\)\.exec|ProcessBuilder)\b/, label: 'Process execution' },
     ];
@@ -139,7 +145,7 @@ function checkDangerousCodeForLanguage(code, language = 'c') {
 
 // ── Per-IP WebSocket rate limiting ─────────────────────────────────────────────────────────
 const WS_CONNECTIONS_PER_IP = new Map(); // ip → count
-const MAX_WS_PER_IP = 64; // max simultaneous WebSocket connections per IP
+const MAX_WS_PER_IP = 300; // whole classrooms share one public IP
 
 // Active WebSocket compile/run processes count
 let activeWsRuns = 0;
@@ -435,15 +441,17 @@ async function checkJavaSyntax(code) {
 
   try {
     fs.mkdirSync(outDir, { recursive: true });
+    fs.chmodSync(outDir, 0o777); // javac runs as a sandbox user
     fs.writeFileSync(srcFile, code, 'utf8');
 
     let diag = '';
     let exitCode = 1;
     let timedOut = false;
     await new Promise((resolve) => {
-      const proc = spawn(
+      const proc = sandbox.spawn(
+        'java',
         _javacBin,
-        ['-proc:none', '-Xlint:none', '-Xmaxerrs', '5', '-encoding', 'UTF-8', '-d', outDir, srcFile],
+        ['-J-Xmx256m', '-proc:none', '-Xlint:none', '-Xmaxerrs', '5', '-encoding', 'UTF-8', '-d', outDir, srcFile],
         { cwd: tmpDir, stdio: ['ignore', 'pipe', 'pipe'], env: getCleanEnv() }
       );
       proc.stdout.on('data', d => { if (diag.length < 8192) diag += d.toString(); });
@@ -498,7 +506,7 @@ async function checkPythonSyntax(code) {
   let exitCode = 1;
   let timedOut = false;
   await new Promise((resolve) => {
-    const proc = spawn(_pythonBin, ['-I', '-S', '-c', PY_SYNTAX_SCRIPT], {
+    const proc = sandbox.spawn('native', _pythonBin, ['-I', '-S', '-c', PY_SYNTAX_SCRIPT], {
       stdio: ['pipe', 'pipe', 'ignore'],
       env: getCleanEnv(),
     });
@@ -653,6 +661,10 @@ function attachWebSocketServer(httpServer) {
         runCapturedOutput += obj.data;
       }
       if (ws.readyState === 1 /* OPEN */) ws.send(JSON.stringify(obj));
+      if (obj?.type === 'output' && ws.bufferedAmount > MAX_UNSENT_OUTPUT && !cleaned) {
+        cleanup();
+        ws.send(JSON.stringify({ type: 'error', data: 'Program stopped: it printed output too fast.' }));
+      }
     }
 
     // sendDone — records the run in Supabase then sends { type:'done', ... }.
@@ -859,13 +871,13 @@ function attachWebSocketServer(httpServer) {
           const pyBin = process.platform === 'win32' ? 'python.exe' : _pythonBin;
           if (nodePty) {
             try {
-              ptyProc = nodePty.spawn(pyBin, ['-u', 'main.py'], {
+              ptyProc = sandbox.spawnPty(nodePty, 'native', pyBin, ['-u', 'main.py'], {
                 name: 'xterm-256color',
                 cols,
                 rows,
                 cwd: tmpDir,
                 env: ptyEnv,
-              });
+              }, tmpDir);
             } catch (err) {
               send({ type: 'error', data: `Failed to start Python: ${err.message}` });
               cleanup();
@@ -889,7 +901,7 @@ function attachWebSocketServer(httpServer) {
             });
           } else {
             const plainPyBin = process.platform === 'win32' ? 'python.exe' : _pythonBin;
-            plainProc = spawn(plainPyBin, ['-u', 'main.py'], { stdio: ['pipe', 'pipe', 'pipe'], cwd: tmpDir, env: ptyEnv });
+            plainProc = sandbox.spawn('native', plainPyBin, ['-u', 'main.py'], { stdio: ['pipe', 'pipe', 'pipe'], cwd: tmpDir, env: ptyEnv }, tmpDir);
             const normalize = d => d.toString().replace(/\r?\n/g, '\r\n');
             plainProc.stdout.on('data', d => { if (!cleaned) send({ type: 'output', data: normalize(d) }); });
             plainProc.stderr.on('data', d => { if (!cleaned) send({ type: 'output', data: normalize(d) }); });
@@ -933,7 +945,8 @@ function attachWebSocketServer(httpServer) {
         // Priority 3: first 'class'
         // Priority 4: default to 'Main'
         let entryClass = 'Main';
-        const mainMatch = code.match(/class\s+([A-Za-z0-9_$]+)[^{]*\{[\s\S]*?public\s+static\s+void\s+main/);
+        // Checked first: without a main method this regex takes quadratic time.
+        const mainMatch = /public\s{1,100}static\s{1,100}void\s{1,100}main/.test(code) && code.match(/class\s+([A-Za-z0-9_$]+)[^{]*\{[\s\S]*?public\s+static\s+void\s+main/);
         if (mainMatch) {
           entryClass = mainMatch[1];
         } else {
@@ -962,9 +975,9 @@ function attachWebSocketServer(httpServer) {
           let javacOut = '';
           let javacOk = false;
           await new Promise((res) => {
-            compileProc = spawn(_javacBin, [javaFileName], { cwd: tmpDir, stdio: ['ignore', 'pipe', 'pipe'], env: getCleanEnv() });
-            compileProc.stdout.on('data', d => { javacOut += d.toString(); });
-            compileProc.stderr.on('data', d => { javacOut += d.toString(); });
+            compileProc = sandbox.spawn('java', _javacBin, ['-J-Xmx256m', javaFileName], { cwd: tmpDir, stdio: ['ignore', 'pipe', 'pipe'], env: getCleanEnv() });
+            compileProc.stdout.on('data', d => { if (javacOut.length < MAX_COMPILE_OUTPUT) javacOut += d.toString(); });
+            compileProc.stderr.on('data', d => { if (javacOut.length < MAX_COMPILE_OUTPUT) javacOut += d.toString(); });
             const t = setTimeout(() => { if (compileProc) compileProc.kill(); res(); }, COMPILE_TIMEOUT);
             compileProc.on('close', (c) => { clearTimeout(t); javacOk = c === 0; res(); });
             compileProc.on('error', (err) => { clearTimeout(t); javacOut += `\n${err.message}`; res(); });
@@ -987,17 +1000,17 @@ function attachWebSocketServer(httpServer) {
           //   -Xms16m       → start with a 16 MB heap (don't pre-allocate max up front)
           //   -Xmx128m      → cap student programs at 128 MB (prevents memory-bomb loops)
           //   -XX:+UseSerialGC → single-threaded GC; drops idle JVM RAM from ~120 MB → ~40 MB
-          const JVM_FLAGS = ['-Xms16m', '-Xmx128m', '-XX:+UseSerialGC'];
+          const JVM_FLAGS = ['-Xms16m', '-Xmx128m', '-XX:+UseSerialGC', '-XX:MaxMetaspaceSize=64m', '-XX:-UsePerfData'];
 
           if (nodePty) {
             try {
-              ptyProc = nodePty.spawn(_javaBin, [...JVM_FLAGS, entryClass], {
+              ptyProc = sandbox.spawnPty(nodePty, 'java', _javaBin, [...JVM_FLAGS, entryClass], {
                 name: 'xterm-256color',
                 cols,
                 rows,
                 cwd: tmpDir,
                 env: ptyEnv,
-              });
+              }, tmpDir);
             } catch (err) {
               send({ type: 'error', data: `Failed to start Java: ${err.message}` });
               cleanup();
@@ -1019,7 +1032,7 @@ function attachWebSocketServer(httpServer) {
               cleanup();
             });
           } else {
-            plainProc = spawn(_javaBin, [...JVM_FLAGS, entryClass], { stdio: ['pipe', 'pipe', 'pipe'], cwd: tmpDir, env: ptyEnv });
+            plainProc = sandbox.spawn('java', _javaBin, [...JVM_FLAGS, entryClass], { stdio: ['pipe', 'pipe', 'pipe'], cwd: tmpDir, env: ptyEnv }, tmpDir);
             const normalize = d => d.toString().replace(/\r?\n/g, '\r\n');
             plainProc.stdout.on('data', d => { if (!cleaned) send({ type: 'output', data: normalize(d) }); });
             plainProc.stderr.on('data', d => { if (!cleaned) send({ type: 'output', data: normalize(d) }); });
@@ -1082,13 +1095,14 @@ function attachWebSocketServer(httpServer) {
         const optFlag = divZeroFlags.some(f => f.startsWith('-fsanitize=')) ? '-O2' : '-O0';
 
         await new Promise((resolve) => {
-          compileProc = spawn(
+          compileProc = sandbox.spawn(
+            'compile',
             'gcc',
             [srcPath, '-Wall', '-Wextra', optFlag, ...divZeroFlags, '-o', localExePath, '-lm'],
             { stdio: ['ignore', 'pipe', 'pipe'], env: getCleanEnv() }
           );
-          compileProc.stdout.on('data', d => { localCompileOut += d.toString(); });
-          compileProc.stderr.on('data', d => { localCompileOut += d.toString(); });
+          compileProc.stdout.on('data', d => { if (localCompileOut.length < MAX_COMPILE_OUTPUT) localCompileOut += d.toString(); });
+          compileProc.stderr.on('data', d => { if (localCompileOut.length < MAX_COMPILE_OUTPUT) localCompileOut += d.toString(); });
           const t = setTimeout(() => {
             if (compileProc) compileProc.kill();
             localCompileTimeout = true;
@@ -1133,13 +1147,13 @@ function attachWebSocketServer(httpServer) {
           try {
             const ptyEnv = getCleanEnv();
             ptyEnv.TERM = 'xterm-256color';
-            ptyProc = nodePty.spawn(localExePath, [], {
+            ptyProc = sandbox.spawnPty(nodePty, 'native', localExePath, [], {
               name: 'xterm-256color',
               cols,
               rows,
               cwd: tmpDir,
               env: ptyEnv,
-            });
+            }, tmpDir);
           } catch (err) {
             send({ type: 'error', data: `Failed to start program: ${err.message}` });
             cleanup();
@@ -1164,7 +1178,7 @@ function attachWebSocketServer(httpServer) {
 
         } else {
           // node-pty not available: plain spawn (no interactive input, but at least runs)
-          plainProc = spawn(localExePath, [], { stdio: ['pipe', 'pipe', 'pipe'], cwd: tmpDir, env: getCleanEnv() });
+          plainProc = sandbox.spawn('native', localExePath, [], { stdio: ['pipe', 'pipe', 'pipe'], cwd: tmpDir, env: getCleanEnv() }, tmpDir);
           const normalize = d => d.toString().replace(/\r?\n/g, '\r\n');
           plainProc.stdout.on('data', d => { if (!cleaned) send({ type: 'output', data: normalize(d) }); });
           plainProc.stderr.on('data', d => { if (!cleaned) send({ type: 'output', data: normalize(d) }); });

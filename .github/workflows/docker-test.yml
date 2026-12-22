@@ -1,0 +1,32 @@
+name: Test production image
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build --build-arg VITE_SUPABASE_URL=http://dummy.invalid --build-arg VITE_SUPABASE_ANON_KEY=dummy -t app .
+      - name: Unit tests
+        run: docker run --rm -w /app/server -e VITE_SUPABASE_URL=http://dummy.invalid app npm test
+      - name: Start container with production-like limits
+        run: |
+          docker run -d --name app --memory 2560m --memory-swap 2560m --cpus 1.75 \
+            -e PORT=10000 -e TMPDIR=/data/compiler-tmp \
+            -e VITE_SUPABASE_URL=http://dummy.invalid -e VITE_SUPABASE_ANON_KEY=dummy app
+          for i in $(seq 30); do docker exec app curl -sf localhost:10000/api/health && exit 0; sleep 1; done
+          docker logs app 2>&1 | tail -20 | sed 's/^/::error::/'; exit 1
+      - name: Normal and hostile programs
+        run: docker exec app node server/tests/container-smoke.js
+      - name: Server log
+        if: always()
+        run: docker logs app 2>&1 | tail -60

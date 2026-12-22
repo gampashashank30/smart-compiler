@@ -32,6 +32,11 @@ process.on('unhandledRejection', (reason) => {
 });
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
+// Every outgoing request gets a deadline, so a slow provider cannot hang requests forever.
+const fetch = (url, options = {}) => globalThis.fetch(url, {
+  signal: AbortSignal.timeout(String(url).startsWith('https://openrouter.ai/') ? 90_000 : 20_000),
+  ...options,
+});
 const { createSupportChat } = require('./support-chat');
 const { createSitePopups } = require('./site-popups');
 const cors = require('cors');
@@ -290,10 +295,29 @@ app.use(cors({
 }));
 
 // ── Rate limiters ─────────────────────────────────────────────────────────────
-// General API limiter — applied to all /api/* routes
+// Signed-in users are limited individually: a whole classroom usually shares one public IP.
+const limiterKey = (req) => {
+  const auth = req.headers.authorization || '';
+  return auth.startsWith('Bearer ') && auth.length > 20
+    ? `user:${createHash('sha256').update(auth).digest('hex')}`
+    : req.ip;
+};
+
+// Ceiling per IP across all routes. It also bounds made-up tokens, which would
+// otherwise each get their own per-user allowance.
+const ipLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 1000,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests', message: 'Please wait a minute.' },
+});
+
+// General per-user limiter, applied on the individual routes
 const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 60,
+  keyGenerator: limiterKey,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests', message: 'Please wait a minute.' },
@@ -302,6 +326,7 @@ const apiLimiter = rateLimit({
 // Stricter limiter for the compile endpoint (spins up Docker containers)
 const compileLimiter = rateLimit({
   windowMs: 60 * 1000,
+  keyGenerator: limiterKey,
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
@@ -311,6 +336,7 @@ const compileLimiter = rateLimit({
 // Very strict limiter for the AI endpoint (costs real money per call)
 const aiLimiter = rateLimit({
   windowMs: 60 * 1000,
+  keyGenerator: limiterKey,
   max: 20,
   standardHeaders: true,
   legacyHeaders: false,
@@ -326,8 +352,7 @@ const adminLimiter = rateLimit({
   message: { error: 'Too many admin requests' },
 });
 
-// Apply the general limiter to all /api/* routes
-app.use('/api/', apiLimiter);
+app.use('/api/', ipLimiter);
 
 // ── AI proxy endpoint ─────────────────────────────────────────────────────────
 // Calls OpenRouter (Meta: Llama 3.3 70B Instruct) from the server so the API key
@@ -1260,7 +1285,7 @@ app.delete('/api/admin/users/:userId', adminLimiter, async (req, res) => {
 // ── Health endpoint ───────────────────────────────────────────────────────────
 // ISSUE 6 FIX: Public callers only get { ok: true }.
 // Full diagnostics (engine, queue, uptime) are only returned to verified admins.
-app.get('/api/health', apiLimiter, async (req, res) => {
+app.get('/api/health', async (req, res) => {
   // Check if the caller is a verified admin
   const token = (req.headers.authorization || '').replace('Bearer ', '').trim();
   let isAdmin = false;
@@ -1607,7 +1632,7 @@ if (fs.existsSync(distDir)) {
 
   // /app route serves the React editor — requires a valid Supabase JWT cookie/header.
   // This is a defence-in-depth guard; the React app also redirects to /login.html.
-  app.get('/app', apiLimiter, async (req, res) => {
+  app.get('/app', ipLimiter, async (req, res) => {
     // Accept token only from Authorization header (prevent query parameter leakage)
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
@@ -1621,7 +1646,7 @@ if (fs.existsSync(distDir)) {
   });
 
   // Root route explicitly serves the landing page
-  app.get('/', apiLimiter, (req, res) => {
+  app.get('/', ipLimiter, (req, res) => {
     res.sendFile(path.join(distDir, 'index.html'));
   });
 
@@ -1648,6 +1673,20 @@ if (fs.existsSync(distDir)) {
 // listener is only reachable inside Render's private network.
 const server = http.createServer(app);
 attachWebSocketServer(server);
+
+// Without this, the uncaughtException guard above would hide a port conflict and
+// leave a process running that serves nothing.
+server.on('error', (err) => {
+  console.error('[FATAL] HTTP server error:', err.message);
+  process.exit(1);
+});
+
+// supervisor.js restarts this process when these stop arriving (blocked event loop).
+if (process.env.SC_SUPERVISED && process.send) {
+  const beat = () => { if (process.connected) process.send('heartbeat'); else process.exit(0); };
+  server.on('listening', beat);
+  setInterval(beat, 2000);
+}
 
 server.listen(PORT, () => {
   // NOTE: The URLs below are LOCAL DEVELOPMENT addresses only.
