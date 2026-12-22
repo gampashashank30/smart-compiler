@@ -8,10 +8,26 @@
  */
 const childProcess = require('child_process');
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
 const HELPER = '/usr/local/bin/sc-sandbox';
 const SLOTS = 200;
 const enabled = process.platform === 'linux' && fs.existsSync(HELPER);
+
+/**
+ * Folder that holds one subfolder per program. It is our own folder with mode 711, so a
+ * program can use its subfolder but cannot list other students' (the parent may be a
+ * mounted volume whose permissions we cannot change).
+ */
+const tmpRoot = (() => {
+  const base = process.env.COMPILER_TMP_DIR || (enabled ? '/data/compiler-tmp' : os.tmpdir());
+  if (!enabled) return base;
+  const root = path.join(base, `sc-runs-${process.getuid()}`);
+  fs.mkdirSync(root, { recursive: true });
+  fs.chmodSync(root, 0o711);
+  return root;
+})();
 
 const freeSlots = Array.from({ length: SLOTS }, (_, i) => i);
 
@@ -20,8 +36,6 @@ if (enabled) {
   try { childProcess.execFileSync(HELPER, ['sweep'], { timeout: 30_000 }); } catch (err) {
     console.error('[sandbox] Startup sweep failed:', err.message);
   }
-  // A mounted volume keeps its old permissions; students must not list each other's folders.
-  try { fs.chmodSync(process.env.COMPILER_TMP_DIR || '/data/compiler-tmp', 0o711); } catch { /* not ours or missing */ }
   console.log('[sandbox] Student programs run isolated with resource limits');
 } else {
   console.warn('[sandbox] Helper not installed — programs run WITHOUT isolation (local development only)');
@@ -87,4 +101,4 @@ function spawnPty(nodePty, profile, cmd, args, options, cleanDir = null) {
   return pty;
 }
 
-module.exports = { enabled, spawn, spawnPty };
+module.exports = { enabled, tmpRoot, spawn, spawnPty };

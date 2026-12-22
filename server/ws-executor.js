@@ -434,7 +434,7 @@ async function checkJavaSyntax(code) {
   const m = code.match(/\bpublic\s+(?:(?:final|abstract|sealed|strictfp)\s+)*(?:class|interface|enum|record)\s+([A-Za-z_$][\w$]*)/);
   const className = m ? m[1] : 'Main';
 
-  const baseTmp = process.env.COMPILER_TMP_DIR || (process.platform === 'win32' ? os.tmpdir() : '/data/compiler-tmp');
+  const baseTmp = sandbox.tmpRoot;
   const tmpDir  = path.join(baseTmp, `sc-javasyntax-${uuidv4()}`);
   const outDir  = path.join(tmpDir, 'out');
   const srcFile = path.join(tmpDir, `${className}.java`);
@@ -823,7 +823,7 @@ function attachWebSocketServer(httpServer) {
         hasIncrementedGlobalRuns = true;
       }
       runId = uuidv4();
-      const baseTmp = process.env.COMPILER_TMP_DIR || (process.platform === 'win32' ? os.tmpdir() : '/data/compiler-tmp');
+      const baseTmp = sandbox.tmpRoot;
       tmpDir = path.join(baseTmp, `sc-ws-${runId}`);
       fs.mkdirSync(tmpDir, { recursive: true });
       try { fs.chmodSync(tmpDir, 0o777); } catch {}

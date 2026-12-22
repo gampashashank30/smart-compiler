@@ -20,7 +20,9 @@ jobs:
         run: docker run --rm -w /app/server -e VITE_SUPABASE_URL=http://dummy.invalid app npm test
       - name: Start container with production-like limits
         run: |
+          sudo install -d -m 1777 -o root /data/compiler-tmp # same as the live server's mount
           docker run -d --name app --memory 2560m --memory-swap 2560m --cpus 1.75 \
+            -v /data/compiler-tmp:/data/compiler-tmp \
             -e PORT=10000 -e TMPDIR=/data/compiler-tmp \
             -e VITE_SUPABASE_URL=http://dummy.invalid -e VITE_SUPABASE_ANON_KEY=dummy app
           for i in $(seq 30); do docker exec app curl -sf localhost:10000/api/health && exit 0; sleep 1; done

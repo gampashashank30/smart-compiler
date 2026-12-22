@@ -440,7 +440,7 @@ async function isLocalGccReady() {
 async function runWithLocalGcc(code, stdin) {
   const startTime = Date.now();
   const runId = uuidv4();
-  const baseTmp = process.env.COMPILER_TMP_DIR || os.tmpdir();
+  const baseTmp = sandbox.tmpRoot;
   const tmpDir = path.join(baseTmp, `sc-local-${runId}`);
 
   try {
@@ -684,7 +684,7 @@ async function isLocalPythonReady() {
 
 async function runWithLocalPython(code, stdin) {
   const startTime = Date.now();
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-py-'));
+  const tmpDir = fs.mkdtempSync(path.join(sandbox.tmpRoot, 'sc-py-'));
   const pyFile = path.join(tmpDir, 'prog.py');
 
   try {
@@ -928,7 +928,7 @@ async function checkCSyntax(code) {
     return { checked: false, hasErrors: false, errors: '' };
   }
 
-  const baseTmp = process.env.COMPILER_TMP_DIR || os.tmpdir();
+  const baseTmp = sandbox.tmpRoot;
   const tmpDir = path.join(baseTmp, `sc-syntax-${uuidv4()}`);
   const srcFile = path.join(tmpDir, 'main.c');
 

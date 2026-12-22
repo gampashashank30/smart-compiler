@@ -78,6 +78,7 @@ const java = (body) => `public class Main { public static void main(String[] a) 
     'Python kills parent': ['python', 'import os,signal\ntry: os.kill(os.getppid(),9)\nexcept PermissionError: print("denied")'],
     'read server env': ['python', `try: print(open("/proc/${pid}/environ").read()[:200])\nexcept PermissionError: print("denied")`],
     'run the helper': ['python', 'import os\ntry: os.execv("/usr/local/bin/sc-sandbox",["x","sweep"])\nexcept PermissionError: print("denied")'],
+    'list other folders': ['python', 'import os\ntry: print(os.listdir(".."))\nexcept PermissionError: print("denied")'],
     'disk fill': ['python', 'f=open("big","wb")\nwhile True: f.write(b"x"*10**6)'],
     'endless output': ['c', '#include <stdio.h>\nint main(){for(;;)puts("spam spam spam");}'],
   };
@@ -88,6 +89,7 @@ const java = (body) => `public class Main { public static void main(String[] a) 
   const by = Object.fromEntries(results);
   for (const [n, r] of results) check(`${n}: ended`, r.done || /too fast/.test(r.out), show(r));
   check('server env is unreadable', /denied/.test(by['read server env'].out), show(by['read server env']));
+  check('cannot list other programs', /denied/.test(by['list other folders'].out), show(by['list other folders']));
   check('cannot kill the server', /denied/.test(by['Python kills parent'].out), show(by['Python kills parent']));
   check('server stayed responsive during attacks', worst < 5000, `worst ${worst}ms`);
   check('server was not restarted', serverPid() === pid, `${pid} -> ${serverPid()}`);
