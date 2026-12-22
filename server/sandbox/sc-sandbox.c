@@ -55,8 +55,9 @@ static void reap(int slot, const char *dir) {
   char uid[16];
   char *env[] = { "PATH=/usr/bin:/bin", NULL };
   become(slot);
-  /* Repeat: a fork bomb can create a process while the first pass runs. */
-  for (int i = 0; i < 50 && kill(-1, SIGKILL) == 0; i++) usleep(2000);
+  /* Repeat: a fork bomb can create a process while the first pass runs. The result says
+   * nothing useful: kill(-1) also succeeds when only other users' processes exist. */
+  for (int i = 0; i < 10; i++) { kill(-1, SIGKILL); usleep(2000); }
   snprintf(uid, sizeof uid, "%d", UID_BASE + slot);
   int null = open("/dev/null", O_RDWR);
   if (null >= 0) { dup2(null, 1); dup2(null, 2); }
@@ -98,8 +99,8 @@ int main(int argc, char **argv) {
     for (int slot = 0; slot < SLOTS; slot++) {
       pid_t pid = fork();
       if (pid == 0) reap(slot, NULL);
-      if (pid > 0) waitpid(pid, NULL, 0);
     }
+    while (waitpid(-1, NULL, 0) > 0) { /* all slots are cleaned at the same time */ }
     return 0;
   }
   fprintf(stderr, "usage: sc-sandbox run|reap|sweep\n");
